@@ -2,7 +2,6 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
-using System.Collections.Generic;
 
 public class huntTarget : TargetRules
 {
@@ -11,6 +10,10 @@ public class huntTarget : TargetRules
 		Type = TargetType.Game;
 		DefaultBuildSettings = BuildSettingsVersion.V8;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
+		CppStandard = CppStandardVersion.Cpp20;
+
+		bUseLoggingInShipping = false;
+
 		ExtraModuleNames.Add("hunt");
 	}
 }

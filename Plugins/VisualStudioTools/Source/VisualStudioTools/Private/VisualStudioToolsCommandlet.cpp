@@ -117,7 +117,7 @@ struct FAssetIndex
 			// Retrieve the properties from the parent class that changed in the Blueprint class, by comparing their CDOs.
 			UObject* GeneratedClassDefault = BlueprintGeneratedClass->GetDefaultObject(false);
 			UObject* SuperClassDefault = Parent->GetDefaultObject(false);
-			TArray<FProperty*> ChangedProperties = GetChangedPropertiesList(Parent, (uint8*)GeneratedClassDefault, (uint8*)SuperClassDefault);
+			TArray<FProperty*> ChangedProperties = GetChangedPropertiesList(Parent, reinterpret_cast<const uint8*>(GeneratedClassDefault), reinterpret_cast<const uint8*>(SuperClassDefault));
 
 			for (FProperty* Property : ChangedProperties)
 			{
@@ -208,7 +208,7 @@ static bool ShouldSerializePropertyValue(FProperty* Property)
 	return false;
 }
 
-static void SerializeBlueprints(TSharedRef<JsonWriter>& Json, TArray<const UClass*> Items)
+static void SerializeBlueprints(TSharedRef<JsonWriter>& Json, const TArray<const UClass*>& Items)
 {
 	Json->WriteArrayStart();
 	for (const UClass* Blueprint : Items)
@@ -222,7 +222,7 @@ static void SerializeBlueprints(TSharedRef<JsonWriter>& Json, TArray<const UClas
 	Json->WriteArrayEnd();
 }
 
-static void SerializeProperties(TSharedRef<JsonWriter>& Json, FClassEntry& Entry, TArray<const UClass*>& Blueprints)
+static void SerializeProperties(TSharedRef<JsonWriter>& Json, FClassEntry& Entry, const TArray<const UClass*>& Blueprints)
 {
 	Json->WriteArrayStart();
 	for (auto& Item : Entry.Properties)
@@ -288,7 +288,7 @@ static void SerializeFunctions(TSharedRef<JsonWriter>& Json, FClassEntry& Entry)
 	Json->WriteArrayEnd();
 }
 
-static void SerializeClasses(TSharedRef<JsonWriter>& Json, ClassMap& Items, TArray<const UClass*> Blueprints)
+static void SerializeClasses(TSharedRef<JsonWriter>& Json, ClassMap& Items, const TArray<const UClass*>& Blueprints)
 {
 	Json->WriteArrayStart();
 	for (auto& Item : Items)
@@ -311,7 +311,7 @@ static void SerializeClasses(TSharedRef<JsonWriter>& Json, ClassMap& Items, TArr
 	Json->WriteArrayEnd();
 }
 
-static void SerializeToIndex(FAssetIndex Index, FArchive& IndexFile)
+static void SerializeToIndex(FAssetIndex& Index, FArchive& IndexFile)
 {
 	TSharedRef<JsonWriter> Json = JsonWriter::Create(&IndexFile);
 

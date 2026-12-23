@@ -60,10 +60,16 @@ void ForEachAsset(
 
 	// We're about to load the assets which might trigger a ton of log messages
 	// Temporarily suppress them during this stage.
-	GEngine->Exec(nullptr, TEXT("log LogVisualStudioTools only"));
+	if (GEngine)
+	{
+		GEngine->Exec(nullptr, TEXT("log LogVisualStudioTools only"));
+	}
 	ON_SCOPE_EXIT
 	{
-		GEngine->Exec(nullptr, TEXT("log reset"));
+		if (GEngine)
+		{
+			GEngine->Exec(nullptr, TEXT("log reset"));
+		}
 	};
 
 	FStreamableManager AssetLoader;
@@ -75,17 +81,17 @@ void ForEachAsset(
 		UE_LOG(LogVisualStudioTools, Display, TEXT("Processing blueprints [%d/%d]: %s"), Idx + 1, TargetAssets.Num(), *GenClassPath.ToString());
 
 		TSharedPtr<FStreamableHandle> Handle = AssetLoader.RequestSyncLoad(GenClassPath);
-		ON_SCOPE_EXIT
-		{
-			// We're done, notify an unload.
-			Handle->ReleaseHandle();
-		};
-
 		if (!Handle.IsValid())
 		{
 			UE_LOG(LogVisualStudioTools, Warning, TEXT("Failed to get a streamable handle for Blueprint. Skipping. GenClassPath: %s"), *GenClassPath.ToString());
 			continue;
 		}
+
+		ON_SCOPE_EXIT
+		{
+			// We're done, notify an unload.
+			Handle->ReleaseHandle();
+		};
 
 		if (auto BlueprintGeneratedClass = Cast<UBlueprintGeneratedClass>(Handle->GetLoadedAsset()))
 		{

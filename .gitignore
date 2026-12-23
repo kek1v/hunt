@@ -1,27 +1,64 @@
-
-# Unreal Engine
+# Unreal Engine generated directories
 Binaries/
+Build/
 DerivedDataCache/
 Intermediate/
-Saved/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+Content/Developers/
 
-# Visual Studio
-.vs/
-*.sln
-*.slnx
-*.VC.db
-*.VC.VC.opendb
+# Saved directory (whitelist project-scoped UBT BuildConfiguration.xml)
+Saved/*
+!Saved/UnrealBuildTool/
+Saved/UnrealBuildTool/*
+!Saved/UnrealBuildTool/BuildConfiguration.xml
 
-# Build artifacts
+# Unreal Live Coding / Hot Reload / Compilation artifacts
 *.obj
 *.pdb
 *.ilk
+*.pch
+*.gch
+*.lib
+*.exp
+*.dll
+*.exe
+*.so
+*.dylib
+*.patch_*
+*.lc.obj
+*.lcpt.obj
 
-# IDE
+# Visual Studio 2022 / 2026
+.vs/
+*.sln
+*.slnx
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.VC.db
+*.VC.VC.opendb
+*.opensdf
+*.sdf
+Backup*/
+UpgradeLog*.htm
+UpgradeLog*.XML
+_UpgradeReport_Files/
+
+# JetBrains Rider / VS Code / Clangd
 .idea/
+*.sln.DotSettings.user
 .vscode/
+.cache/
+.clangd
+compile_commands.json
 
-# OS
+# Python / Editor scripting caches
+__pycache__/
+*.py[cod]
+
+# OS files
 .DS_Store
 Thumbs.db
-
+Desktop.ini

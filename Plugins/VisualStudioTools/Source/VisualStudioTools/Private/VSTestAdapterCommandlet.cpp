@@ -2,13 +2,14 @@
 
 #include "VSTestAdapterCommandlet.h"
 
-#include "Runtime/Core/Public/Async/TaskGraphInterfaces.h"
-#include "Runtime/Core/Public/Containers/Ticker.h"
-#include "Runtime/Launch/Resources/Version.h"
-#include <string>
-#include <fstream>
-
+#include "Async/TaskGraphInterfaces.h"
+#include "Containers/Ticker.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/EngineVersionComparison.h"
 #include "VisualStudioTools.h"
+
+#include <fstream>
+#include <string>
 
 static constexpr auto FiltersParam = TEXT("filters");
 static constexpr auto ListTestsParam = TEXT("listtests");
@@ -63,8 +64,6 @@ static int32 ListTests(const FString& TargetFile)
 		UE_LOG(LogVisualStudioTools, Error, TEXT("Failed to open file at path: %s"), *TargetFile);
 		return 1;
 	}
-
-	FAutomationTestFramework& Framework = FAutomationTestFramework::GetInstance();
 
 	TArray<FAutomationTestInfo> TestInfos;
 	GetAllTests(TestInfos);
@@ -129,7 +128,7 @@ static int32 RunTests(const FString& TestListFile, const FString& ResultsFile)
 			const float Delta = static_cast<float>((Now - Last).GetTotalSeconds());
 
 			// .. and the core FTicker
-#if ENGINE_MAJOR_VERSION >= 5
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 			FTSTicker::GetCoreTicker().Tick(Delta);
 #else
 			FTicker::GetCoreTicker().Tick(Delta);
@@ -214,66 +213,66 @@ int32 UVSTestAdapterCommandlet::Main(const FString& Params)
 	}
 
 	// Default to all the test filters.
-	auto filter = EAutomationTestFlags::ProductFilter | EAutomationTestFlags::SmokeFilter | EAutomationTestFlags::PerfFilter | EAutomationTestFlags::EngineFilter;
+	EAutomationTestFlags Filter = EAutomationTestFlags::ProductFilter | EAutomationTestFlags::SmokeFilter | EAutomationTestFlags::PerfFilter | EAutomationTestFlags::EngineFilter;
 	if (ParamVals.Contains(FiltersParam))
 	{
-		FString filters = ParamVals[FiltersParam];
-		if (filters.Contains("smoke"))
+		const FString Filters = ParamVals[FiltersParam];
+		if (Filters.Contains(TEXT("smoke")))
 		{
-			filter |= EAutomationTestFlags::SmokeFilter;
+			Filter |= EAutomationTestFlags::SmokeFilter;
 		}
 		else
 		{
-			filter &= ~EAutomationTestFlags::SmokeFilter;
+			Filter &= ~EAutomationTestFlags::SmokeFilter;
 		}
 
-		if (filters.Contains("engine"))
+		if (Filters.Contains(TEXT("engine")))
 		{
-			filter |= EAutomationTestFlags::EngineFilter;
+			Filter |= EAutomationTestFlags::EngineFilter;
 		}
 		else
 		{
-			filter &= ~EAutomationTestFlags::EngineFilter;
+			Filter &= ~EAutomationTestFlags::EngineFilter;
 		}
 
-		if (filters.Contains("product"))
+		if (Filters.Contains(TEXT("product")))
 		{
-			filter |= EAutomationTestFlags::ProductFilter;
+			Filter |= EAutomationTestFlags::ProductFilter;
 		}
 		else
 		{
-			filter &= ~EAutomationTestFlags::ProductFilter;
+			Filter &= ~EAutomationTestFlags::ProductFilter;
 		}
 
-		if (filters.Contains("perf"))
+		if (Filters.Contains(TEXT("perf")))
 		{
-			filter |= EAutomationTestFlags::PerfFilter;
+			Filter |= EAutomationTestFlags::PerfFilter;
 		}
 		else
 		{
-			filter &= ~EAutomationTestFlags::PerfFilter;
+			Filter &= ~EAutomationTestFlags::PerfFilter;
 		}
 
-		if (filters.Contains("stress"))
+		if (Filters.Contains(TEXT("stress")))
 		{
-			filter |= EAutomationTestFlags::StressFilter;
+			Filter |= EAutomationTestFlags::StressFilter;
 		}
 		else
 		{
-			filter &= ~EAutomationTestFlags::StressFilter;
+			Filter &= ~EAutomationTestFlags::StressFilter;
 		}
 
-		if (filters.Contains("negative"))
+		if (Filters.Contains(TEXT("negative")))
 		{
-			filter |= EAutomationTestFlags::NegativeFilter;
+			Filter |= EAutomationTestFlags::NegativeFilter;
 		}
 		else
 		{
-			filter &= ~EAutomationTestFlags::NegativeFilter;
+			Filter &= ~EAutomationTestFlags::NegativeFilter;
 		}
 	}
 
-	FAutomationTestFramework::GetInstance().SetRequestedTestFilter(filter);
+	FAutomationTestFramework::GetInstance().SetRequestedTestFilter(Filter);
 	if (ParamVals.Contains(ListTestsParam))
 	{
 		return ListTests(ParamVals[ListTestsParam]);

@@ -1,34 +1,34 @@
 // Copyright 2022 (c) Microsoft. All rights reserved.
 
 #include "VisualStudioBlueprintDebuggerHelperModule.h"
-#include <Modules/ModuleManager.h>
-#include <UObject/Script.h>
-#include <UObject/Stack.h>
-#include <UObject/Object.h>
-#include <Templates/Casts.h>
-#include <Kismet2/KismetDebugUtilities.h>
-#include <Containers/Array.h>
-#include <UObject/Class.h>
-#include <Engine/BlueprintGeneratedClass.h>
-#include <Engine/Blueprint.h>
-#include <Runtime/Launch/Resources/Version.h>
-#if ENGINE_MAJOR_VERSION >= 5 && ENGINE_MINOR_VERSION >= 4
-#include <Blueprint/BlueprintExceptionInfo.h>
+#include "Modules/ModuleManager.h"
+#include "UObject/Script.h"
+#include "UObject/Stack.h"
+#include "UObject/Object.h"
+#include "Templates/Casts.h"
+#include "Kismet2/KismetDebugUtilities.h"
+#include "Containers/Array.h"
+#include "UObject/Class.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Blueprint.h"
+#include "Misc/EngineVersionComparison.h"
+#if !UE_VERSION_OLDER_THAN(5, 4, 0)
+#include "Blueprint/BlueprintExceptionInfo.h"
 #endif
-#include <Internationalization/Text.h>
-#include <HAL/Platform.h>
-#include <EdGraph/EdGraphNode.h>
-#include <EdGraph/EdGraphPin.h>
-#include <Templates/SharedPointer.h>
-#include <Templates/Tuple.h>
-#include <CoreGlobals.h>
+#include "Internationalization/Text.h"
+#include "HAL/Platform.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/Tuple.h"
+#include "CoreGlobals.h"
 #include <map>
 
 IMPLEMENT_MODULE(FVisualStudioBlueprintDebuggerHelper, VisualStudioBlueprintDebuggerHelper);
 
 DEFINE_LOG_CATEGORY(LogVisualStudioBlueprintDebuggerHelper);
 
-#if ENGINE_MAJOR_VERSION >= 5
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #define FCustomBlueprintPropertyInfo TSharedPtr<FPropertyInstanceInfo>
 #else
 #define FCustomBlueprintPropertyInfo FDebugInfo
@@ -76,6 +76,8 @@ VISUALSTUDIOBLUEPRINTDEBUGGERHELPER_API FVSBlueprintRuntimeInformation Blueprint
 VISUALSTUDIOBLUEPRINTDEBUGGERHELPER_API std::map<void*, StackTraceHelper> StackFrameInformation;
 
 VISUALSTUDIOBLUEPRINTDEBUGGERHELPER_API const char* DebuggerHelperVersion = "1.0.0";
+
+UE_DISABLE_OPTIMIZATION_SHIP
 
 void FVisualStudioBlueprintDebuggerHelper::StartupModule()
 {
@@ -224,7 +226,7 @@ void FVisualStudioBlueprintDebuggerHelper::OnScriptException(
 	FCustomBlueprintPropertyInfo PinInstanceInfo;
 	for (auto GraphPin : NodeStoppedAt->Pins)
 	{
-		FKismetDebugUtilities::EWatchTextResult DebugResult = FKismetDebugUtilities::GetDebugInfo(PinInstanceInfo, Blueprint, (UObject*)Owner, GraphPin);
+		FKismetDebugUtilities::EWatchTextResult DebugResult = FKismetDebugUtilities::GetDebugInfo(PinInstanceInfo, Blueprint, const_cast<UObject*>(Owner), GraphPin);
 		if (DebugResult != FKismetDebugUtilities::EWTR_Valid)
 		{
 			continue;
@@ -244,3 +246,5 @@ void FVisualStudioBlueprintDebuggerHelper::OnScriptException(
 		}
 	}
 }
+
+UE_ENABLE_OPTIMIZATION_SHIP

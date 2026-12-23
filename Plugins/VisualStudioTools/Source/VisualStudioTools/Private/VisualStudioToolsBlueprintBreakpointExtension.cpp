@@ -1,32 +1,33 @@
 #include "VisualStudioToolsBlueprintBreakpointExtension.h"
 #include "FSmartBSTR.h"
-#include <Modules/ModuleManager.h>
-#include <Framework/MultiBox/MultiBoxBuilder.h>
-#include <BlueprintGraphClasses.h>
-#include <EditorSubsystem.h>
+#include "Modules/ModuleManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "K2Node_CallFunction.h"
+#include "EditorSubsystem.h"
 #include <unknwn.h>
-#include <Windows/WindowsPlatformStackWalk.h>
-#include <Subsystems/Subsystem.h>
-#include <Windows/WindowsPlatformMisc.h>
-#include <Windows/WindowsPlatformProcess.h>
-#include <SourceCodeNavigation.h>
-#include <GraphEditorModule.h>
-#include <Containers/Array.h>
-#include <EdGraph/EdGraph.h>
-#include <EdGraph/EdGraphNode.h>
-#include <EdGraph/EdGraphPin.h>
-#include <Framework/Commands/UIAction.h>
-#include <Widgets/Notifications/SNotificationList.h>
-#include <Framework/Notifications/NotificationManager.h>
-#include <Misc/FileHelper.h>
-#include <Interfaces/IProjectManager.h>
-#include <Misc/UProjectInfo.h>
-#include <ProjectDescriptor.h>
-#include <Misc/App.h>
-#include <Runtime/Launch/Resources/Version.h>
-#include <EditorStyleSet.h>
+#include <objbase.h>
+#include "Windows/WindowsPlatformStackWalk.h"
+#include "Subsystems/Subsystem.h"
+#include "Windows/WindowsPlatformMisc.h"
+#include "Windows/WindowsPlatformProcess.h"
+#include "SourceCodeNavigation.h"
+#include "GraphEditorModule.h"
+#include "Containers/Array.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Framework/Commands/UIAction.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Misc/FileHelper.h"
+#include "Interfaces/IProjectManager.h"
+#include "Misc/UProjectInfo.h"
+#include "ProjectDescriptor.h"
+#include "Misc/App.h"
+#include "Misc/EngineVersionComparison.h"
+#include "Styling/AppStyle.h"
 
-#if ENGINE_MAJOR_VERSION < 5
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
 #include <DbgHelp.h>
 #include <Psapi.h>
 #endif
@@ -118,26 +119,27 @@ FString UVisualStudioToolsBlueprintBreakpointExtension::GetProjectPath(const FSt
 
 bool UVisualStudioToolsBlueprintBreakpointExtension::GetRunningVisualStudioDTE(TComPtr<EnvDTE::_DTE>& OutDTE)
 {
-	IRunningObjectTable* RunningObjectTable;
+	IRunningObjectTable* RunningObjectTable = nullptr;
 	bool bResult = false;
 	FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 	FPaths::NormalizeDirectoryName(ProjectDir);
 	FString SolutionPath = GetProjectPath(ProjectDir);
+	FString SolutionXPath = SolutionPath + TEXT("x");
 	
 	if (SUCCEEDED(GetRunningObjectTable(0, &RunningObjectTable)) && RunningObjectTable)
 	{
-		IEnumMoniker* MonikersTable;
-		if (SUCCEEDED(RunningObjectTable->EnumRunning(&MonikersTable)))
+		IEnumMoniker* MonikersTable = nullptr;
+		if (SUCCEEDED(RunningObjectTable->EnumRunning(&MonikersTable)) && MonikersTable)
 		{
 			MonikersTable->Reset();
 
 			// Look for all visual studio instances in the ROT
-			IMoniker* CurrentMoniker;
-			while (MonikersTable->Next(1, &CurrentMoniker, NULL) == S_OK)
+			IMoniker* CurrentMoniker = nullptr;
+			while (MonikersTable->Next(1, &CurrentMoniker, NULL) == S_OK && CurrentMoniker)
 			{
-				IBindCtx* BindContext;
-				LPOLESTR OutName;
-				if (SUCCEEDED(CreateBindCtx(0, &BindContext)) && SUCCEEDED(CurrentMoniker->GetDisplayName(BindContext, NULL, &OutName)))
+				IBindCtx* BindContext = nullptr;
+				LPOLESTR OutName = nullptr;
+				if (SUCCEEDED(CreateBindCtx(0, &BindContext)) && BindContext && SUCCEEDED(CurrentMoniker->GetDisplayName(BindContext, NULL, &OutName)))
 				{
 					TComPtr<IUnknown> ComObject;
 					if (SUCCEEDED(RunningObjectTable->GetObject(CurrentMoniker, &ComObject)))
@@ -152,7 +154,7 @@ bool UVisualStudioToolsBlueprintBreakpointExtension::GetRunningVisualStudioDTE(T
 							{
 								FString Filename(OutPath);
 								FPaths::NormalizeFilename(Filename);
-								if (Filename == SolutionPath || Filename == ProjectDir)
+								if (Filename == SolutionPath || Filename == SolutionXPath || Filename == ProjectDir)
 								{
 									OutDTE = TempDTE;
 									bResult = true;
@@ -163,7 +165,10 @@ bool UVisualStudioToolsBlueprintBreakpointExtension::GetRunningVisualStudioDTE(T
 								UE_LOG(LogUVisualStudioToolsBlueprintBreakpointExtension, Error, TEXT("Could not get solution from DTE"));
 							}
 
-							SysFreeString(OutPath);
+							if (OutPath != nullptr)
+							{
+								SysFreeString(OutPath);
+							}
 						}
 					}
 				}
@@ -171,17 +176,24 @@ bool UVisualStudioToolsBlueprintBreakpointExtension::GetRunningVisualStudioDTE(T
 				{
 					UE_LOG(LogUVisualStudioToolsBlueprintBreakpointExtension, Error, TEXT("Could not get display name for moniker"));
 				}
-				BindContext->Release();
+				if (OutName != nullptr)
+				{
+					CoTaskMemFree(OutName);
+				}
+				if (BindContext != nullptr)
+				{
+					BindContext->Release();
+				}
 				CurrentMoniker->Release();
 				if (bResult) break;
 			}
 			MonikersTable->Release();
-			RunningObjectTable->Release();
 		}
 		else
 		{
 			UE_LOG(LogUVisualStudioToolsBlueprintBreakpointExtension, Error, TEXT("Could not enumerate Running Object Table"));
 		}
+		RunningObjectTable->Release();
 	}
 	else
 	{
@@ -210,7 +222,7 @@ bool UVisualStudioToolsBlueprintBreakpointExtension::CanAddVisualStudioBreakpoin
 	UE_LOG(LogUVisualStudioToolsBlueprintBreakpointExtension, Log, TEXT("Trying to get function definition for %s"), *Function->GetName());
 
 	UClass* OwnerClass = Function->GetOwnerClass();
-	if (!OwnerClass->HasAllClassFlags(CLASS_Native))
+	if (!OwnerClass || !OwnerClass->HasAllClassFlags(CLASS_Native))
 	{
 		UE_LOG(LogUVisualStudioToolsBlueprintBreakpointExtension, Log, TEXT("Owning class is not native"));
 		return false;
@@ -221,7 +233,7 @@ bool UVisualStudioToolsBlueprintBreakpointExtension::CanAddVisualStudioBreakpoin
 	return true;
 }
 
-#if ENGINE_MAJOR_VERSION < 5
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #define PRINT_PLATFORM_ERROR_MSG(_TXT) \
 	do { \
@@ -386,7 +398,7 @@ bool UVisualStudioToolsBlueprintBreakpointExtension::GetFunctionDefinitionLocati
 
 	UE_LOG(LogUVisualStudioToolsBlueprintBreakpointExtension, Log, TEXT("Symbol %s is defined in module %s"), *SymbolName, *ModuleName);
 
-#if ENGINE_MAJOR_VERSION >= 5
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	uint32 SourceColumnNumber = 0;
 	return FPlatformStackWalk::GetFunctionDefinitionLocation(
 		SymbolName,
@@ -417,7 +429,7 @@ bool UVisualStudioToolsBlueprintBreakpointExtension::GetProcessById(const TComPt
 		if (SUCCEEDED(Processes->Item(Index, &Process)))
 		{
 			long PID = 0;
-			if (SUCCEEDED(Process->get_ProcessID(&PID)) && CurrentProcessId == PID)
+			if (SUCCEEDED(Process->get_ProcessID(&PID)) && PID >= 0 && CurrentProcessId == static_cast<DWORD>(PID))
 			{
 				OutProcess = Process;
 				return true;
@@ -556,7 +568,7 @@ void UVisualStudioToolsBlueprintBreakpointExtension::AddVisualStudioBreakpoint(c
 void UVisualStudioToolsBlueprintBreakpointExtension::ShowOperationResultNotification(bool bBreakpointAdded, const FString &SymbolName)
 {
 	FNotificationInfo Info(bBreakpointAdded ? FText::FromString(FString::Printf(TEXT("Breakpoint added at %s"), *SymbolName)) : FText::FromString("Could not add Breakpoint in Visual Studio"));
-#if ENGINE_MAJOR_VERSION >= 5 && ENGINE_MINOR_VERSION >= 1
+#if !UE_VERSION_OLDER_THAN(5, 1, 0)
 	Info.Image = FAppStyle::GetBrush(TEXT("LevelEditor.RecompileGameCode"));
 #else
 	Info.Image = FEditorStyle::GetBrush(TEXT("LevelEditor.RecompileGameCode"));

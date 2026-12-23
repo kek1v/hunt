@@ -8,17 +8,29 @@ public class hunt : ModuleRules
 	public hunt(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] {  });
+		// Unoptimized game module in Debug / DebugGame; optimized in Development / Test / Shipping.
+		OptimizeCode = CodeOptimization.InNonDebugBuilds;
 
-		// Uncomment if you are using Slate UI
-		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
-		
-		// Uncomment if you are using online features
-		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"DeveloperSettings"
+			}
+		);
 
-		// To include OnlineSubsystemSteam, add it to the plugins section in your uproject file with the Enabled attribute set to true
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"InputCore",
+				"EnhancedInput"
+			}
+		);
+
+		bool bEnableHuntDebug = Target.Configuration != UnrealTargetConfiguration.Shipping;
+		PublicDefinitions.Add(bEnableHuntDebug ? "HUNT_WITH_DEBUG=1" : "HUNT_WITH_DEBUG=0");
 	}
 }

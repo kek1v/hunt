@@ -1,14 +1,14 @@
 #pragma once
 
-#include <CoreMinimal.h>
-#include <EditorSubsystem.h>
-#include <EdGraph/EdGraph.h>
-#include <EdGraph/EdGraphNode.h>
-#include <EdGraph/EdGraphPin.h>
-#include <GraphEditorModule.h>
-#include <VisualStudioDTE.h>
-#include <Microsoft/COMPointer.h>
-#include <Runtime/Launch/Resources/Version.h>
+#include "CoreMinimal.h"
+#include "EditorSubsystem.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "GraphEditorModule.h"
+#include "VisualStudioDTE.h"
+#include "Microsoft/COMPointer.h"
+#include "Misc/EngineVersionComparison.h"
 #include "VisualStudioToolsBlueprintBreakpointExtension.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogUVisualStudioToolsBlueprintBreakpointExtension, Log, All);
@@ -56,7 +56,7 @@ private:
 
 	bool GetProcessById(const TComPtr<EnvDTE::Processes>& Processes, DWORD CurrentProcessId, TComPtr<EnvDTE::Process>& OutProcess);
 
-#if ENGINE_MAJOR_VERSION < 5
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
 	bool PreloadModule(HANDLE ProcessHandle, HMODULE ModuleHandle, const FString& RemoteStorage);
 
 	bool GetFunctionDefinitionLocation(const FString& FunctionSymbolName, const FString& FunctionModuleName, FString& SourceFilePath, uint32& SourceLineNumber);

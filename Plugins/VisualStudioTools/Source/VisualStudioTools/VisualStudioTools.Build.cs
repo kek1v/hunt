@@ -36,14 +36,11 @@ public class VisualStudioTools : ModuleRules
         // with a detection of support via version numbers.
         // If the check is producing a false positive/negative in your version of the engine
         // you can change the block below and force the check as enabled/disabled.
-        if ((Target.Version.MajorVersion == 5 && Target.Version.MinorVersion >= 1) || Target.Version.MajorVersion > 5)
-        {
+        #if UE_5_1_OR_LATER
             PrivateDefinitions.Add("FILTER_ASSETS_BY_CLASS_PATH=1");
-        }
-        else
-        {
+        #else
             PrivateDefinitions.Add("FILTER_ASSETS_BY_CLASS_PATH=0");
-        }
+        #endif
 
         PublicDependencyModuleNames.AddRange(
             new[]
@@ -70,7 +67,6 @@ public class VisualStudioTools : ModuleRules
                 "MainFrame",
                 "BlueprintGraph",
                 "VisualStudioDTE",
-                "EditorStyle",
                 "Projects"
             }
         );

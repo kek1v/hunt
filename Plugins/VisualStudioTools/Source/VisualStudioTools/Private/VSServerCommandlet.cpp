@@ -2,26 +2,17 @@
 
 #include "VSServerCommandlet.h"
 #include "VSTestAdapterCommandlet.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/UObjectGlobals.h"
+#include "VisualStudioTools.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
-
-#include "HAL/PlatformNamedPipe.h"
-#include "Runtime/Core/Public/Async/TaskGraphInterfaces.h"
-#include "Runtime/Core/Public/Containers/Ticker.h"
-#include "Runtime/Engine/Classes/Engine/World.h"
-#include "Runtime/Engine/Public/TimerManager.h"
-#include "Runtime/Launch/Resources/Version.h"
-#include "Runtime\CoreUObject\Public\UObject\UObjectGlobals.h"
-#include <chrono>
-#include <codecvt>
-#include <fstream>
-#include <string>
-#include <thread>
 #include <windows.h>
-
 #include "Windows/HideWindowsPlatformTypes.h"
 
-#include "VisualStudioTools.h"
+#include <chrono>
+#include <string>
+#include <thread>
 
 static constexpr auto NamedPipeParam = TEXT("NamedPipe");
 static constexpr auto KillServerParam = TEXT("KillVSServer");
@@ -38,60 +29,80 @@ UVSServerCommandlet::UVSServerCommandlet()
 	HelpParamDescriptions.Add(TEXT("[Optional] Quit the server mode commandlet immediately."));
 }
 
-void UVSServerCommandlet::ExecuteSubCommandlet(FString ueServerNamedPipe)
+void UVSServerCommandlet::ExecuteSubCommandlet(const FString& InServerNamedPipe)
 {
-	char buffer[1024];
-	DWORD dwRead;
-	std::string result = "0";
+	char Buffer[1024] = {};
+	DWORD BytesRead = 0;
+	std::string Result = "0";
 
 	// Open the named pipe.
-	std::wstring pipeName = L"\\\\.\\pipe\\";
-	pipeName.append(ueServerNamedPipe.GetCharArray().GetData());
-	HANDLE HPipe = CreateFile(pipeName.c_str(), GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-	if (HPipe != INVALID_HANDLE_VALUE)
+	std::wstring PipeName = L"\\\\.\\pipe\\";
+	PipeName.append(*InServerNamedPipe);
+	HANDLE HPipe = CreateFileW(PipeName.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (HPipe == INVALID_HANDLE_VALUE)
 	{
-		ConnectNamedPipe(HPipe, NULL);
-		DWORD dwState;
-		BOOL bSuccess = GetNamedPipeHandleState(HPipe, &dwState, NULL, NULL, NULL, NULL, 0);
-		if (bSuccess)
+		return;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		if (HPipe != INVALID_HANDLE_VALUE)
 		{
-			// Read data from the named pipe.
-			ReadFile(HPipe, buffer, sizeof(buffer) - 1, &dwRead, NULL);
-			buffer[dwRead] = '\0';
-			std::string strSubCommandletParams(buffer, dwRead);
-			FString SubCommandletParams = FString(strSubCommandletParams.c_str());
+			CloseHandle(HPipe);
+		}
+	};
 
-			// Determine which sub-commandlet to invoke, and write back result response.
-			if (SubCommandletParams.Contains("VSTestAdapter"))
-			{
-				UVSTestAdapterCommandlet *Commandlet = NewObject<UVSTestAdapterCommandlet>();
-				try
-				{
-					int32 subCommandletResult = Commandlet->Main(SubCommandletParams);
-				}
-				catch (const std::exception &ex)
-				{
-					UE_LOG(LogVisualStudioTools, Display, TEXT("Exception invoking VSTestAdapter commandlet: %s"), UTF8_TO_TCHAR(ex.what()));
-					result = "0";
-				}
-			}
-			else if (SubCommandletParams.Contains("KillVSServer"))
-			{
-				// When KillVSServer is passed in, then kill the Unreal Editor process to end server mode.
-				exit(0);
-			}
-			else
-			{
-				// If cannot find which sub-commandlet to run, then return error.
-				result = "1";
-			}
+	DWORD State = 0;
+	if (!GetNamedPipeHandleStateW(HPipe, &State, nullptr, nullptr, nullptr, nullptr, 0))
+	{
+		return;
+	}
 
-			WriteFile(HPipe, result.c_str(), result.size(), &dwRead, NULL);
+	// Read data from the named pipe.
+	if (!ReadFile(HPipe, Buffer, sizeof(Buffer) - 1, &BytesRead, nullptr) || BytesRead >= sizeof(Buffer))
+	{
+		return;
+	}
+
+	Buffer[BytesRead] = '\0';
+	const std::string SubCommandletParamsUtf8(Buffer, BytesRead);
+	const FString SubCommandletParams(UTF8_TO_TCHAR(SubCommandletParamsUtf8.c_str()));
+
+	// Determine which sub-commandlet to invoke, and write back result response.
+	if (SubCommandletParams.Contains(TEXT("VSTestAdapter")))
+	{
+		UVSTestAdapterCommandlet* Commandlet = NewObject<UVSTestAdapterCommandlet>();
+		try
+		{
+			const int32 SubCommandletResult = Commandlet->Main(SubCommandletParams);
+			Result = (SubCommandletResult == 0) ? "0" : "1";
+		}
+		catch (const std::exception& Ex)
+		{
+			UE_LOG(LogVisualStudioTools, Display, TEXT("Exception invoking VSTestAdapter commandlet: %s"), UTF8_TO_TCHAR(Ex.what()));
+			Result = "1";
 		}
 	}
+	else if (SubCommandletParams.Contains(TEXT("KillVSServer")))
+	{
+		// When KillVSServer is passed in, then kill the Unreal Editor process to end server mode.
+		DWORD BytesWritten = 0;
+		WriteFile(HPipe, Result.c_str(), static_cast<DWORD>(Result.size()), &BytesWritten, nullptr);
+		CloseHandle(HPipe);
+		HPipe = INVALID_HANDLE_VALUE;
+		exit(0);
+	}
+	else
+	{
+		// If cannot find which sub-commandlet to run, then return error.
+		Result = "1";
+	}
+
+	DWORD BytesWritten = 0;
+	WriteFile(HPipe, Result.c_str(), static_cast<DWORD>(Result.size()), &BytesWritten, nullptr);
 }
 
-int32 UVSServerCommandlet::Main(const FString &ServerParams)
+int32 UVSServerCommandlet::Main(const FString& ServerParams)
 {
 	TArray<FString> Tokens;
 	TArray<FString> Switches;
@@ -100,13 +111,13 @@ int32 UVSServerCommandlet::Main(const FString &ServerParams)
 	ParseCommandLine(*ServerParams, Tokens, Switches, ParamVals);
 	if (ParamVals.Contains(NamedPipeParam))
 	{
-		FString ueServerNamedPipe = ParamVals[NamedPipeParam];
+		const FString ServerNamedPipe = ParamVals[NamedPipeParam];
 
 		// Infinite loop that listens to requests every second.
 		while (true)
 		{
 			std::this_thread::sleep_for(std::chrono::seconds(1));
-			ExecuteSubCommandlet(ueServerNamedPipe);
+			ExecuteSubCommandlet(ServerNamedPipe);
 		}
 	}
 	else
