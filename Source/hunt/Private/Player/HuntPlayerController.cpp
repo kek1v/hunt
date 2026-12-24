@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Player/HuntPlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Character/HuntCharacter.h"
 #include "Debug/HuntDebugSettings.h"
 #include "Debug/HuntLogChannels.h"
@@ -20,6 +21,7 @@ void AHuntPlayerController::BeginPlay()
 		return;
 	}
 
+	ApplyCameraPitchLimits();
 	PossessedHuntCharacter = Cast<AHuntCharacter>(GetPawn());
 
 	if (DefaultMappingContext)
@@ -33,6 +35,15 @@ void AHuntPlayerController::BeginPlay()
 			Warning,
 			TEXT("%s has no DefaultMappingContext assigned. Create BP_HuntPlayerController and assign IMC_Default."),
 			*GetName());
+	}
+}
+
+void AHuntPlayerController::ApplyCameraPitchLimits()
+{
+	if (PlayerCameraManager)
+	{
+		PlayerCameraManager->ViewPitchMin = ViewPitchMinDegrees;
+		PlayerCameraManager->ViewPitchMax = ViewPitchMaxDegrees;
 	}
 }
 
@@ -81,6 +92,13 @@ void AHuntPlayerController::SetupInputComponent()
 		EnhancedInputComp->BindAction(InputConfig->JumpAction, ETriggerEvent::Canceled, this, &ThisClass::HandleJumpStopped);
 	}
 
+	if (InputConfig->SprintAction)
+	{
+		EnhancedInputComp->BindAction(InputConfig->SprintAction, ETriggerEvent::Started, this, &ThisClass::HandleSprintStarted);
+		EnhancedInputComp->BindAction(InputConfig->SprintAction, ETriggerEvent::Completed, this, &ThisClass::HandleSprintStopped);
+		EnhancedInputComp->BindAction(InputConfig->SprintAction, ETriggerEvent::Canceled, this, &ThisClass::HandleSprintStopped);
+	}
+
 	if (InputConfig->CrouchAction)
 	{
 		EnhancedInputComp->BindAction(InputConfig->CrouchAction, ETriggerEvent::Started, this, &ThisClass::HandleCrouchToggled);
@@ -93,6 +111,11 @@ void AHuntPlayerController::SetupInputComponent()
 		EnhancedInputComp->BindAction(InputConfig->QuietWalkAction, ETriggerEvent::Canceled, this, &ThisClass::HandleQuietWalkStopped);
 	}
 
+	if (InputConfig->InteractAction)
+	{
+		EnhancedInputComp->BindAction(InputConfig->InteractAction, ETriggerEvent::Started, this, &ThisClass::HandleInteractTriggered);
+	}
+
 	UE_LOG(LogHuntInput, Log, TEXT("%s bound Enhanced Input actions from %s."), *GetName(), *InputConfig->GetName());
 }
 
@@ -101,6 +124,8 @@ void AHuntPlayerController::OnPossess(APawn* InPawn)
 	Super::OnPossess(InPawn);
 
 	PossessedHuntCharacter = Cast<AHuntCharacter>(InPawn);
+	ApplyCameraPitchLimits();
+
 	UE_LOG(
 		LogHuntPlayer,
 		Log,
@@ -174,7 +199,10 @@ void AHuntPlayerController::HandleLookInput(const FInputActionValue& InInputActi
 {
 	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
 	{
-		HuntChar->ApplyLookInput(InInputActionValue.Get<FVector2D>());
+		const FVector2D RawLook = InInputActionValue.Get<FVector2D>();
+		const double PitchSign = bInvertLookY ? -1.0 : 1.0;
+		const FVector2D ScaledLook(RawLook.X * LookYawScale, RawLook.Y * LookPitchScale * PitchSign);
+		HuntChar->ApplyLookInput(ScaledLook);
 	}
 }
 
@@ -199,6 +227,42 @@ void AHuntPlayerController::HandleJumpStopped(const FInputActionValue& InInputAc
 	}
 }
 
+void AHuntPlayerController::HandleSprintStarted(const FInputActionValue& InInputActionValue)
+{
+	if (UHuntDebugSettings::ShouldLogDiscreteInput())
+	{
+		UE_LOG(LogHuntInput, Verbose, TEXT("Sprint started (toggle=%s)."), bToggleSprint ? TEXT("true") : TEXT("false"));
+	}
+
+	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
+	{
+		const bool bNewSprintState = bToggleSprint ? !HuntChar->IsSprintRequested() : true;
+		if (bNewSprintState && bToggleQuietWalk && HuntChar->IsQuietWalkEnabled())
+		{
+			HuntChar->SetQuietWalkEnabled(false);
+		}
+		HuntChar->SetSprintEnabled(bNewSprintState);
+	}
+}
+
+void AHuntPlayerController::HandleSprintStopped(const FInputActionValue& InInputActionValue)
+{
+	if (bToggleSprint)
+	{
+		return;
+	}
+
+	if (UHuntDebugSettings::ShouldLogDiscreteInput())
+	{
+		UE_LOG(LogHuntInput, Verbose, TEXT("Sprint disabled."));
+	}
+
+	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
+	{
+		HuntChar->SetSprintEnabled(false);
+	}
+}
+
 void AHuntPlayerController::HandleCrouchToggled(const FInputActionValue& InInputActionValue)
 {
 	if (UHuntDebugSettings::ShouldLogDiscreteInput())
@@ -216,17 +280,23 @@ void AHuntPlayerController::HandleQuietWalkStarted(const FInputActionValue& InIn
 {
 	if (UHuntDebugSettings::ShouldLogDiscreteInput())
 	{
-		UE_LOG(LogHuntInput, Verbose, TEXT("QuietWalk enabled."));
+		UE_LOG(LogHuntInput, Verbose, TEXT("QuietWalk started (toggle=%s)."), bToggleQuietWalk ? TEXT("true") : TEXT("false"));
 	}
 
 	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
 	{
-		HuntChar->SetQuietWalkEnabled(true);
+		const bool bNewQuietState = bToggleQuietWalk ? !HuntChar->IsQuietWalkEnabled() : true;
+		HuntChar->SetQuietWalkEnabled(bNewQuietState);
 	}
 }
 
 void AHuntPlayerController::HandleQuietWalkStopped(const FInputActionValue& InInputActionValue)
 {
+	if (bToggleQuietWalk)
+	{
+		return;
+	}
+
 	if (UHuntDebugSettings::ShouldLogDiscreteInput())
 	{
 		UE_LOG(LogHuntInput, Verbose, TEXT("QuietWalk disabled."));
@@ -235,5 +305,18 @@ void AHuntPlayerController::HandleQuietWalkStopped(const FInputActionValue& InIn
 	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
 	{
 		HuntChar->SetQuietWalkEnabled(false);
+	}
+}
+
+void AHuntPlayerController::HandleInteractTriggered(const FInputActionValue& InInputActionValue)
+{
+	if (UHuntDebugSettings::ShouldLogDiscreteInput())
+	{
+		UE_LOG(LogHuntInput, Verbose, TEXT("Interact triggered."));
+	}
+
+	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
+	{
+		HuntChar->TryInteractInput();
 	}
 }

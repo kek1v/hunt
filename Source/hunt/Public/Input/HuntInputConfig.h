@@ -30,6 +30,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion")
 	TObjectPtr<const UInputAction> JumpAction;
 
+	/** Hold to sprint (ValueType: Digital/Bool). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stance")
+	TObjectPtr<const UInputAction> SprintAction;
+
 	/** Toggle crouch stance (ValueType: Digital/Bool). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stance")
 	TObjectPtr<const UInputAction> CrouchAction;
@@ -37,6 +41,10 @@ public:
 	/** Hold for quiet/slow stalking movement speed (ValueType: Digital/Bool). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stance")
 	TObjectPtr<const UInputAction> QuietWalkAction;
+
+	/** Interact with focused world object (ValueType: Digital/Bool). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Interaction")
+	TObjectPtr<const UInputAction> InteractAction;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;

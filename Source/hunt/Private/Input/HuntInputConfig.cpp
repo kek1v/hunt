@@ -28,6 +28,11 @@ EDataValidationResult UHuntInputConfig::IsDataValid(FDataValidationContext& Cont
 		Context.AddWarning(FText::FromString(TEXT("JumpAction is not assigned in UHuntInputConfig.")));
 	}
 
+	if (!SprintAction)
+	{
+		Context.AddWarning(FText::FromString(TEXT("SprintAction is not assigned in UHuntInputConfig.")));
+	}
+
 	if (!CrouchAction)
 	{
 		Context.AddWarning(FText::FromString(TEXT("CrouchAction is not assigned in UHuntInputConfig.")));
@@ -36,6 +41,11 @@ EDataValidationResult UHuntInputConfig::IsDataValid(FDataValidationContext& Cont
 	if (!QuietWalkAction)
 	{
 		Context.AddWarning(FText::FromString(TEXT("QuietWalkAction is not assigned in UHuntInputConfig.")));
+	}
+
+	if (!InteractAction)
+	{
+		Context.AddWarning(FText::FromString(TEXT("InteractAction is not assigned in UHuntInputConfig.")));
 	}
 
 	return bHasError ? EDataValidationResult::Invalid : EDataValidationResult::Valid;

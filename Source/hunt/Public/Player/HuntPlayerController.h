@@ -12,7 +12,8 @@ class UInputMappingContext;
 struct FInputActionValue;
 
 /**
- * Base player controller managing Enhanced Input Mapping Contexts and routing player input intents to AHuntCharacter.
+ * First-Person player controller managing Enhanced Input Mapping Contexts, look sensitivity,
+ * camera pitch clamping, and routing player input intents to AHuntCharacter.
  */
 UCLASS()
 class HUNT_API AHuntPlayerController : public APlayerController
@@ -48,14 +49,47 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Input")
 	TObjectPtr<const UHuntInputConfig> InputConfig;
 
+	/** When true, QuietWalkAction toggles slow/quiet walk instead of requiring hold. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Input")
+	bool bToggleQuietWalk = false;
+
+	/** When true, SprintAction toggles sprint instead of requiring hold. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Input")
+	bool bToggleSprint = false;
+
+	/** Horizontal look sensitivity multiplier applied to LookAction X input. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Camera", meta = (ClampMin = "0.05", ClampMax = "10.0"))
+	float LookYawScale = 1.0f;
+
+	/** Vertical look sensitivity multiplier applied to LookAction Y input. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Camera", meta = (ClampMin = "0.05", ClampMax = "10.0"))
+	float LookPitchScale = 1.0f;
+
+	/** Inverts vertical look axis when true. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Camera")
+	bool bInvertLookY = false;
+
+	/** Minimum camera pitch angle in degrees (looking down). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (ClampMin = "-89.9", ClampMax = "0.0"))
+	float ViewPitchMinDegrees = -80.0f;
+
+	/** Maximum camera pitch angle in degrees (looking up). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (ClampMin = "0.0", ClampMax = "89.9"))
+	float ViewPitchMaxDegrees = 80.0f;
+
 private:
+	void ApplyCameraPitchLimits();
+
 	void HandleMoveInput(const FInputActionValue& InInputActionValue);
 	void HandleLookInput(const FInputActionValue& InInputActionValue);
 	void HandleJumpStarted(const FInputActionValue& InInputActionValue);
 	void HandleJumpStopped(const FInputActionValue& InInputActionValue);
+	void HandleSprintStarted(const FInputActionValue& InInputActionValue);
+	void HandleSprintStopped(const FInputActionValue& InInputActionValue);
 	void HandleCrouchToggled(const FInputActionValue& InInputActionValue);
 	void HandleQuietWalkStarted(const FInputActionValue& InInputActionValue);
 	void HandleQuietWalkStopped(const FInputActionValue& InInputActionValue);
+	void HandleInteractTriggered(const FInputActionValue& InInputActionValue);
 
 	AHuntCharacter* ResolveControlledHuntCharacter();
 
