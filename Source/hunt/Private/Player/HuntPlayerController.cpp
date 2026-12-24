@@ -116,6 +116,11 @@ void AHuntPlayerController::SetupInputComponent()
 		EnhancedInputComp->BindAction(InputConfig->InteractAction, ETriggerEvent::Started, this, &ThisClass::HandleInteractTriggered);
 	}
 
+	if (InputConfig->ToggleCameraViewAction)
+	{
+		EnhancedInputComp->BindAction(InputConfig->ToggleCameraViewAction, ETriggerEvent::Started, this, &ThisClass::HandleToggleCameraView);
+	}
+
 	UE_LOG(LogHuntInput, Log, TEXT("%s bound Enhanced Input actions from %s."), *GetName(), *InputConfig->GetName());
 }
 
@@ -318,5 +323,18 @@ void AHuntPlayerController::HandleInteractTriggered(const FInputActionValue& InI
 	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
 	{
 		HuntChar->TryInteractInput();
+	}
+}
+
+void AHuntPlayerController::HandleToggleCameraView(const FInputActionValue& InInputActionValue)
+{
+	if (UHuntDebugSettings::ShouldLogDiscreteInput())
+	{
+		UE_LOG(LogHuntInput, Verbose, TEXT("ToggleCameraView triggered."));
+	}
+
+	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
+	{
+		HuntChar->ToggleCameraPerspective();
 	}
 }

@@ -139,10 +139,33 @@ bool UHuntInteractionComponent::ResolveViewRay(FVector& OutStart, FVector& OutEn
 		return false;
 	}
 
-	if (const UCameraComponent* CameraComp = OwnerActor->FindComponentByClass<UCameraComponent>())
+	const UCameraComponent* ActiveCamera = nullptr;
+	const UCameraComponent* FallbackCamera = nullptr;
+	TInlineComponentArray<UCameraComponent*> CameraComponents(OwnerActor);
+	for (const UCameraComponent* CameraComp : CameraComponents)
 	{
-		OutStart = CameraComp->GetComponentLocation();
-		OutEnd = OutStart + CameraComp->GetForwardVector() * InteractionDistance;
+		if (!FallbackCamera)
+		{
+			FallbackCamera = CameraComp;
+		}
+		if (CameraComp && CameraComp->IsActive())
+		{
+			ActiveCamera = CameraComp;
+			break;
+		}
+	}
+
+	if (!ActiveCamera)
+	{
+		ActiveCamera = FallbackCamera;
+	}
+
+	if (ActiveCamera)
+	{
+		OutStart = ActiveCamera->GetComponentLocation();
+		const FVector ViewDir = ActiveCamera->GetForwardVector();
+		const float ForwardOffset = FMath::Max(0.0f, static_cast<float>(FVector::DotProduct(OwnerActor->GetActorLocation() - OutStart, ViewDir)));
+		OutEnd = OutStart + ViewDir * (InteractionDistance + ForwardOffset);
 		return true;
 	}
 

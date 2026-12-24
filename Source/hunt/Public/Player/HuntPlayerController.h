@@ -90,6 +90,7 @@ private:
 	void HandleQuietWalkStarted(const FInputActionValue& InInputActionValue);
 	void HandleQuietWalkStopped(const FInputActionValue& InInputActionValue);
 	void HandleInteractTriggered(const FInputActionValue& InInputActionValue);
+	void HandleToggleCameraView(const FInputActionValue& InInputActionValue);
 
 	AHuntCharacter* ResolveControlledHuntCharacter();
 

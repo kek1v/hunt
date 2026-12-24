@@ -48,6 +48,11 @@ EDataValidationResult UHuntInputConfig::IsDataValid(FDataValidationContext& Cont
 		Context.AddWarning(FText::FromString(TEXT("InteractAction is not assigned in UHuntInputConfig.")));
 	}
 
+	if (!ToggleCameraViewAction)
+	{
+		Context.AddWarning(FText::FromString(TEXT("ToggleCameraViewAction is not assigned in UHuntInputConfig.")));
+	}
+
 	return bHasError ? EDataValidationResult::Invalid : EDataValidationResult::Valid;
 }
 #endif

@@ -9,12 +9,27 @@
 class UCameraComponent;
 class UCanvas;
 class FDebugDisplayInfo;
+class UHuntFootPlacementComponent;
 class UHuntInteractionComponent;
 class UHuntStaminaComponent;
+class UMaterialParameterCollection;
 class UPrimitiveComponent;
 class USkeletalMeshComponent;
+class USpringArmComponent;
 struct FHitResult;
 struct FMinimalViewInfo;
+
+/**
+ * Current water immersion state of the player character.
+ */
+UENUM(BlueprintType)
+enum class EHuntWaterState : uint8
+{
+	Dry,
+	AnkleDeep,
+	WaistDeep,
+	Swimming
+};
 
 /**
  * Current locomotion gait of the player character.
@@ -28,6 +43,8 @@ enum class EHuntGait : uint8
 	QuietWalk,
 	Walk,
 	Sprint,
+	Wading,
+	Swimming,
 	InAir
 };
 
@@ -71,6 +88,10 @@ struct HUNT_API FHuntGaitMovementProfile
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHuntOnGaitChangedSignature, EHuntGait, NewGait, EHuntGait, PreviousGait);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FHuntOnPhysicalImpactSignature, AActor*, OtherActor, UPrimitiveComponent*, OtherComp, const FHitResult&, HitResult, float, ImpactSpeed);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHuntOnWaterStateChangedSignature, EHuntWaterState, NewState, EHuntWaterState, PreviousState);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHuntOnUnderwaterStateChangedSignature, bool, bIsUnderwater);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHuntOnWaterSplashSignature, const FVector&, SplashLocation, float, Intensity);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHuntOnCameraPerspectiveChangedSignature, bool, bIsThirdPerson);
 
 /**
  * Base First-Person player character handling physical locomotion, gait/stance transitions,
@@ -96,6 +117,22 @@ public:
 	/** Fires when the capsule impacts geometry or physics objects above CollisionImpactMinSpeed. */
 	UPROPERTY(BlueprintAssignable, Category = "Hunt|Collision")
 	FHuntOnPhysicalImpactSignature OnPhysicalImpact;
+
+	/** Fires whenever the player enters/leaves ankle, waist, or swimming water depth. */
+	UPROPERTY(BlueprintAssignable, Category = "Hunt|Water")
+	FHuntOnWaterStateChangedSignature OnWaterStateChanged;
+
+	/** Fires whenever the eye-level camera crosses the water surface. */
+	UPROPERTY(BlueprintAssignable, Category = "Hunt|Water")
+	FHuntOnUnderwaterStateChangedSignature OnUnderwaterStateChanged;
+
+	/** Fires on water entry and rhythmic wading/swimming steps for VFX/audio hookups. */
+	UPROPERTY(BlueprintAssignable, Category = "Hunt|Water")
+	FHuntOnWaterSplashSignature OnWaterSplash;
+
+	/** Fires whenever the player toggles between First-Person and Third-Person camera perspective. */
+	UPROPERTY(BlueprintAssignable, Category = "Hunt|Camera")
+	FHuntOnCameraPerspectiveChangedSignature OnCameraPerspectiveChanged;
 
 	/** Applies 2D movement intent (X = Right, Y = Forward). */
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Locomotion")
@@ -129,6 +166,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Interaction")
 	bool TryInteractInput();
 
+	/** Toggles between First-Person and Third-Person camera perspective. */
+	UFUNCTION(BlueprintCallable, Category = "Hunt|Camera")
+	void ToggleCameraPerspective();
+
+	/** Explicitly sets Third-Person (true) or First-Person (false) camera perspective. */
+	UFUNCTION(BlueprintCallable, Category = "Hunt|Camera")
+	void SetThirdPersonEnabled(bool bInEnabled);
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Camera")
+	bool IsThirdPersonEnabled() const { return bIsThirdPerson; }
+
 	UFUNCTION(BlueprintPure, Category = "Hunt|Stance")
 	bool IsQuietWalkEnabled() const { return bIsQuietWalkActive; }
 
@@ -146,13 +194,34 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hunt|Locomotion")
 	float GetPivotInertiaFactor() const { return CurrentPivotInertiaFactor; }
 
+	UFUNCTION(BlueprintPure, Category = "Hunt|Water")
+	EHuntWaterState GetWaterState() const { return CurrentWaterState; }
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Water")
+	float GetWaterImmersionDepth() const { return CurrentWaterDepth; }
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Water")
+	FVector GetWaterFlowVelocity() const { return CurrentWaterFlowVelocity; }
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Water")
+	bool IsCameraUnderwater() const { return bIsCameraUnderwater; }
+
 	UCameraComponent* GetViewCameraComponent() const { return ViewCameraComponent; }
+
+	UCameraComponent* GetThirdPersonCameraComponent() const { return ThirdPersonCameraComponent; }
+
+	UCameraComponent* GetActiveCameraComponent() const;
+
+	USpringArmComponent* GetThirdPersonSpringArm() const { return ThirdPersonSpringArm; }
 
 	USkeletalMeshComponent* GetFirstPersonMesh() const { return FirstPersonMesh; }
 
 	UHuntStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
 
 	UHuntInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Locomotion")
+	UHuntFootPlacementComponent* GetFootPlacementComponent() const { return FootPlacementComponent; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -162,6 +231,9 @@ protected:
 	void HandleCapsuleHit(UPrimitiveComponent* InHitComponent, AActor* InOtherActor, UPrimitiveComponent* InOtherComp, FVector InNormalImpulse, const FHitResult& InHit);
 
 	void ApplyMovementDefaultsImmediate();
+	void UpdateWaterInteraction(float InDeltaSeconds);
+	void UpdateUnderwaterPostProcess(float InDeltaSeconds);
+	void UpdateWaterRippleMPC(float InWorldTimeSeconds);
 	void UpdateLocomotionGait(float InDeltaSeconds);
 	bool HasForwardSprintIntent() const;
 	bool CanSprintNow() const;
@@ -169,6 +241,8 @@ protected:
 	float ComputePivotInertiaFactor() const;
 	const FHuntGaitMovementProfile& GetTargetGaitProfile() const;
 	void UpdateFirstPersonCamera(float InDeltaSeconds);
+	void UpdateThirdPersonCamera(float InDeltaSeconds);
+	void ApplyCameraPerspective();
 	void UpdateCameraInertia(float InDeltaSeconds);
 
 	/** Owner-only First-Person mesh copying pose from the full-body mesh for natural arms and visible legs. */
@@ -179,6 +253,14 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Camera")
 	TObjectPtr<UCameraComponent> ViewCameraComponent;
 
+	/** Spring arm positioning the over-the-shoulder Third-Person camera with collision pullback. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Camera")
+	TObjectPtr<USpringArmComponent> ThirdPersonSpringArm;
+
+	/** Third-person camera attached to ThirdPersonSpringArm. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Camera")
+	TObjectPtr<UCameraComponent> ThirdPersonCameraComponent;
+
 	/** Manages sprint/jump stamina consumption, regeneration delays, and exhaustion hysteresis. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Stamina")
 	TObjectPtr<UHuntStaminaComponent> StaminaComponent;
@@ -186,6 +268,10 @@ protected:
 	/** Scans for nearby IHuntInteractable actors and executes player interaction intents. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Interaction")
 	TObjectPtr<UHuntInteractionComponent> InteractionComponent;
+
+	/** Multi-probe procedural foot placement and small-rock ankle roll solver. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Locomotion")
+	TObjectPtr<UHuntFootPlacementComponent> FootPlacementComponent;
 
 	/** Default upright walking locomotion profile. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement")
@@ -255,6 +341,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (ClampMin = "50.0", ClampMax = "120.0"))
 	float DefaultFOV = 90.0f;
 
+	/** Camera field of view while crouched (subtle stealth zoom-in). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (ClampMin = "50.0", ClampMax = "120.0"))
+	float CrouchedFOV = 85.0f;
+
 	/** Camera field of view while actively sprinting. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (ClampMin = "50.0", ClampMax = "130.0"))
 	float SprintFOV = 96.0f;
@@ -262,6 +352,50 @@ protected:
 	/** Interpolation speed for FOV transitions. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (ClampMin = "0.1"))
 	float FOVInterpSpeed = 8.0f;
+
+	/** When true, starts gameplay in Third-Person view instead of First-Person. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson")
+	bool bStartInThirdPerson = false;
+
+	/** Default Third-Person spring arm distance (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (ClampMin = "80.0", Units = "cm"))
+	float ThirdPersonArmLength = 260.0f;
+
+	/** Third-Person spring arm distance while actively sprinting (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (ClampMin = "80.0", Units = "cm"))
+	float ThirdPersonSprintArmLength = 295.0f;
+
+	/** Third-Person spring arm distance while crouched (cm, slight zoom-in). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (ClampMin = "80.0", Units = "cm"))
+	float ThirdPersonCrouchedArmLength = 215.0f;
+
+	/** Over-the-shoulder socket offset for the Third-Person camera (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (Units = "cm"))
+	FVector ThirdPersonSocketOffset = FVector(0.0f, 48.0f, 12.0f);
+
+	/** Over-the-shoulder socket offset while crouched (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (Units = "cm"))
+	FVector ThirdPersonCrouchedSocketOffset = FVector(0.0f, 44.0f, 8.0f);
+
+	/** Spring arm pivot Z offset relative to capsule center while standing (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (Units = "cm"))
+	float ThirdPersonStandingHeightOffset = 68.0f;
+
+	/** Spring arm pivot Z offset relative to capsule center while crouched (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (Units = "cm"))
+	float ThirdPersonCrouchedHeightOffset = 42.0f;
+
+	/** Default Third-Person camera field of view in degrees. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (ClampMin = "50.0", ClampMax = "120.0"))
+	float ThirdPersonFOV = 85.0f;
+
+	/** Third-Person camera field of view while crouched (subtle stealth zoom-in). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (ClampMin = "50.0", ClampMax = "120.0"))
+	float ThirdPersonCrouchedFOV = 80.0f;
+
+	/** Third-Person camera field of view while actively sprinting. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera|ThirdPerson", meta = (ClampMin = "50.0", ClampMax = "130.0"))
+	float ThirdPersonSprintFOV = 91.0f;
 
 	/** Enables subtle vertical head bob while moving on the ground. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera")
@@ -303,11 +437,106 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Collision", meta = (ClampMin = "0.0", ClampMax = "5.0"))
 	float CollisionImpactCameraBumpDegrees = 1.8f;
 
+	/** Water depth at which wading ankle drag begins (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.0", Units = "cm"))
+	float AnkleWaterDepth = 10.0f;
+
+	/** Water depth at which waist-deep heavy resistance begins (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "5.0", Units = "cm"))
+	float WaistWaterDepth = 45.0f;
+
+	/** Water depth at which character transitions into swimming mode (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "20.0", Units = "cm"))
+	float SwimEnterDepth = 115.0f;
+
+	/** Shallower depth required to exit swimming mode (hysteresis prevents flicker, cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "10.0", Units = "cm"))
+	float SwimExitDepth = 100.0f;
+
+	/** Max walk speed multiplier in ankle-deep water. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.2", ClampMax = "1.0"))
+	float AnkleMaxSpeedMultiplier = 0.84f;
+
+	/** Max walk speed multiplier in waist-deep water. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.15", ClampMax = "1.0"))
+	float WaistMaxSpeedMultiplier = 0.48f;
+
+	/** Maximum water depth where sprinting is still permitted (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxSprintWaterDepth = 25.0f;
+
+	/** Normal horizontal swim speed (cm/s). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "50.0", Units = "cm/s"))
+	float SwimSpeed = 210.0f;
+
+	/** Fast/sprint swim speed (cm/s). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "50.0", Units = "cm/s"))
+	float FastSwimSpeed = 275.0f;
+
+	/** Braking deceleration while swimming (cm/s^2). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "50.0"))
+	float SwimBrakingDeceleration = 340.0f;
+
+	/** Vertical spring stiffness keeping the swimming player buoyant near the surface. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "1.0"))
+	float SwimSurfaceSpringStiffness = 18.0f;
+
+	/** Vertical velocity damping for swimming buoyancy stability. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.1"))
+	float SwimSurfaceDamping = 6.5f;
+
+	/** Target feet immersion depth while swimming so eyes stay comfortably above waves (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "60.0", Units = "cm"))
+	float SwimTargetImmersionDepth = 132.0f;
+
+	/** Fraction of river current applied to the player in ankle-deep water. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.0", ClampMax = "1.5"))
+	float CurrentAnkleFactor = 0.15f;
+
+	/** Fraction of river current applied to the player in waist-deep water. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.0", ClampMax = "1.5"))
+	float CurrentWaistFactor = 0.55f;
+
+	/** Fraction of river current applied to the player while swimming. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.0", ClampMax = "1.5"))
+	float CurrentSwimFactor = 0.92f;
+
+	/** Coupling speed blending player velocity with river current push. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.1"))
+	float CurrentVelocityCoupling = 4.5f;
+
+	/** Extra stamina drain per second while moving through waist-deep water. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.0"))
+	float WaistWadeStaminaDrain = 6.0f;
+
+	/** Extra stamina drain per second while swimming calmly. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.0"))
+	float SwimStaminaDrain = 10.0f;
+
+	/** Extra stamina drain per second while fast-swimming. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.0"))
+	float FastSwimStaminaDrain = 18.0f;
+
+	/** Cooldown between splash events while wading/swimming (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water", meta = (ClampMin = "0.05", Units = "s"))
+	float WaterSplashCooldown = 0.42f;
+
+	/** Material Parameter Collection driven every frame with player water ripple coordinates. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Water")
+	TObjectPtr<UMaterialParameterCollection> WaterRippleMPC;
+
 private:
 	bool bIsQuietWalkActive = false;
 	bool bIsSprintRequested = false;
+	bool bIsJumpHeld = false;
+	bool bIsCameraUnderwater = false;
 	double LastCollisionImpactTime = -10.0;
+	double LastWaterSplashTime = -10.0;
 	EHuntGait LastBroadcastGait = EHuntGait::Idle;
+	EHuntWaterState CurrentWaterState = EHuntWaterState::Dry;
+	float CurrentWaterDepth = 0.0f;
+	float CurrentWaterSurfaceZ = 0.0f;
+	FVector CurrentWaterFlowVelocity = FVector::ZeroVector;
 	FVector PreviousHorizontalVelocity = FVector::ZeroVector;
 	FVector SmoothedLocalAcceleration = FVector::ZeroVector;
 	float CurrentPivotInertiaFactor = 0.0f;
@@ -319,4 +548,7 @@ private:
 	float CurrentTargetSpeed = 320.0f;
 	float CurrentCameraInertiaRoll = 0.0f;
 	float CurrentCameraInertiaPitch = 0.0f;
+	float UnderwaterPostProcessWeight = 0.0f;
+	bool bIsThirdPerson = false;
+	float CurrentThirdPersonBaseZ = 68.0f;
 };

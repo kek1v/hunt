@@ -6,6 +6,17 @@ UHuntStaminaComponent::UHuntStaminaComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+
+	MaxStamina = 200.0f;
+	SprintDrainPerSecond = 10.0f;
+	JumpStaminaCost = 10.0f;
+	IdleRegenPerSecond = 32.0f;
+	WalkRegenPerSecond = 16.0f;
+	RegenDelaySeconds = 0.9f;
+	ExhaustedRegenDelaySeconds = 1.8f;
+	ExhaustionRecoveryThresholdNormalized = 0.15f;
+	MinStaminaToJump = 5.0f;
+	CurrentStamina = MaxStamina;
 }
 
 void UHuntStaminaComponent::BeginPlay()
@@ -18,17 +29,18 @@ void UHuntStaminaComponent::BeginPlay()
 	OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina, GetStaminaNormalized());
 }
 
-void UHuntStaminaComponent::UpdateStamina(float InDeltaSeconds, bool bInIsSprinting, bool bInIsMoving)
+void UHuntStaminaComponent::UpdateStamina(float InDeltaSeconds, bool bInIsSprinting, bool bInIsMoving, float InExtraDrainPerSecond)
 {
 	if (InDeltaSeconds <= KINDA_SMALL_NUMBER || MaxStamina <= KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
 
-	if (bInIsSprinting)
+	const float TotalDrainPerSecond = (bInIsSprinting ? SprintDrainPerSecond : 0.0f) + FMath::Max(0.0f, InExtraDrainPerSecond);
+	if (TotalDrainPerSecond > KINDA_SMALL_NUMBER)
 	{
 		RegenDelayRemaining = RegenDelaySeconds;
-		SetCurrentStamina(CurrentStamina - SprintDrainPerSecond * InDeltaSeconds);
+		SetCurrentStamina(CurrentStamina - TotalDrainPerSecond * InDeltaSeconds);
 
 		if (CurrentStamina <= KINDA_SMALL_NUMBER)
 		{

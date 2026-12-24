@@ -30,7 +30,7 @@ public:
 	FHuntOnExhaustionStateChangedSignature OnExhaustionStateChanged;
 
 	/** Updates drain/regeneration for the current frame. */
-	void UpdateStamina(float InDeltaSeconds, bool bInIsSprinting, bool bInIsMoving);
+	void UpdateStamina(float InDeltaSeconds, bool bInIsSprinting, bool bInIsMoving, float InExtraDrainPerSecond = 0.0f);
 
 	/** Attempts to spend InAmount stamina; returns false if insufficient or exhausted. */
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Stamina")
