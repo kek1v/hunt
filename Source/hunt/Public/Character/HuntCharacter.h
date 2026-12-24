@@ -9,10 +9,12 @@
 class UCameraComponent;
 class UCanvas;
 class FDebugDisplayInfo;
+class UHuntClimbComponent;
 class UHuntFootPlacementComponent;
 class UHuntInteractionComponent;
 class UHuntStaminaComponent;
 class UMaterialParameterCollection;
+class UMotionWarpingComponent;
 class UPrimitiveComponent;
 class USkeletalMeshComponent;
 class USpringArmComponent;
@@ -223,6 +225,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hunt|Locomotion")
 	UHuntFootPlacementComponent* GetFootPlacementComponent() const { return FootPlacementComponent; }
 
+	UFUNCTION(BlueprintPure, Category = "Hunt|Climb")
+	UHuntClimbComponent* GetClimbComponent() const { return ClimbComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Climb")
+	UMotionWarpingComponent* GetMotionWarpingComponent() const { return MotionWarpingComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Climb")
+	bool IsClimbing() const;
+
+	bool IsJumpHeld() const { return bIsJumpHeld; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
@@ -272,6 +285,14 @@ protected:
 	/** Multi-probe procedural foot placement and small-rock ankle roll solver. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Locomotion")
 	TObjectPtr<UHuntFootPlacementComponent> FootPlacementComponent;
+
+	/** Warps root-motion traversal montages cleanly onto detected obstacle ledges. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Climb")
+	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
+
+	/** Detects climbable ledges/obstacles and plays warped GASP mantle/climb montages. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Climb")
+	TObjectPtr<UHuntClimbComponent> ClimbComponent;
 
 	/** Default upright walking locomotion profile. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement")

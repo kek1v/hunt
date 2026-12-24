@@ -3,8 +3,10 @@
 #include "Character/HuntCharacter.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
+#include "Character/HuntClimbComponent.h"
 #include "Character/HuntFootPlacementComponent.h"
 #include "Character/HuntStaminaComponent.h"
+#include "MotionWarpingComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Debug/HuntDebugSettings.h"
@@ -86,6 +88,8 @@ AHuntCharacter::AHuntCharacter()
 	StaminaComponent = CreateDefaultSubobject<UHuntStaminaComponent>(TEXT("StaminaComponent"));
 	InteractionComponent = CreateDefaultSubobject<UHuntInteractionComponent>(TEXT("InteractionComponent"));
 	FootPlacementComponent = CreateDefaultSubobject<UHuntFootPlacementComponent>(TEXT("FootPlacementComponent"));
+	MotionWarpingComponent = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarpingComponent"));
+	ClimbComponent = CreateDefaultSubobject<UHuntClimbComponent>(TEXT("ClimbComponent"));
 
 	// Realistic hunting locomotion defaults (cm/s) with separate braking friction for weight/inertia.
 	WalkProfile.MaxSpeed = 320.0f;
@@ -310,6 +314,11 @@ void AHuntCharacter::ApplyMoveInput(const FVector2D& InMovementVector)
 		return;
 	}
 
+	if (IsClimbing() && !ClimbComponent->IsInEarlyExitWindow())
+	{
+		return;
+	}
+
 	const FRotator ControlRot = Controller->GetControlRotation();
 	const FRotator YawRot(0.0f, ControlRot.Yaw, 0.0f);
 
@@ -355,6 +364,16 @@ void AHuntCharacter::StartJumpInput()
 		return;
 	}
 
+	if (IsClimbing())
+	{
+		return;
+	}
+
+	if (ClimbComponent && ClimbComponent->TryStartClimb())
+	{
+		return;
+	}
+
 	if (bIsCrouched)
 	{
 		UnCrouch();
@@ -393,6 +412,11 @@ void AHuntCharacter::StopJumpInput()
 
 void AHuntCharacter::ToggleCrouchInput()
 {
+	if (IsClimbing())
+	{
+		return;
+	}
+
 	if (bIsCrouched)
 	{
 		UnCrouch();
@@ -415,7 +439,17 @@ void AHuntCharacter::SetSprintEnabled(bool bInEnabled)
 
 bool AHuntCharacter::TryInteractInput()
 {
+	if (IsClimbing())
+	{
+		return false;
+	}
+
 	return InteractionComponent ? InteractionComponent->TryInteract() : false;
+}
+
+bool AHuntCharacter::IsClimbing() const
+{
+	return ClimbComponent && ClimbComponent->IsClimbing();
 }
 
 void AHuntCharacter::ToggleCameraPerspective()
@@ -892,6 +926,11 @@ void AHuntCharacter::UpdateWaterRippleMPC(float InWorldTimeSeconds)
 
 void AHuntCharacter::UpdateLocomotionGait(float InDeltaSeconds)
 {
+	if (IsClimbing())
+	{
+		return;
+	}
+
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 	{
 		const FHuntGaitMovementProfile& TargetProfile = GetTargetGaitProfile();
@@ -1226,6 +1265,15 @@ void AHuntCharacter::DisplayDebug(UCanvas* InCanvas, const FDebugDisplayInfo& In
 			RightRot.Pitch,
 			FootPlacementComponent->GetLeftAnkleRollSeverity(),
 			FootPlacementComponent->GetRightAnkleRollSeverity()));
+	}
+
+	if (ClimbComponent)
+	{
+		DebugManager.DrawString(FString::Printf(
+			TEXT("[Hunt Climb] Active: %s | Type: %d | LedgeH: %.1f cm"),
+			ClimbComponent->IsClimbing() ? TEXT("YES") : TEXT("no"),
+			static_cast<int32>(ClimbComponent->GetActiveClimbType()),
+			ClimbComponent->GetActiveLedgeInfo().LedgeHeight));
 	}
 #endif
 }

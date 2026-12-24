@@ -26,7 +26,8 @@ public class hunt : ModuleRules
 			new string[]
 			{
 				"InputCore",
-				"EnhancedInput"
+				"EnhancedInput",
+				"MotionWarping"
 			}
 		);
 
