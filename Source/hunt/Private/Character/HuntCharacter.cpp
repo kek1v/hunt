@@ -770,7 +770,13 @@ void AHuntCharacter::UpdateWaterInteraction(float InDeltaSeconds)
 		{
 			LastWaterSplashTime = CurrentTime;
 			const float EntrySpeedAlpha = FMath::Clamp(static_cast<float>(GetVelocity().Size()) / 400.0f, 0.25f, 1.0f);
-			OnWaterSplash.Broadcast(FVector(ActorLoc.X, ActorLoc.Y, CurrentWaterSurfaceZ), EntrySpeedAlpha);
+			const FVector SplashLoc(ActorLoc.X, ActorLoc.Y, CurrentWaterSurfaceZ);
+			OnWaterSplash.Broadcast(SplashLoc, EntrySpeedAlpha);
+			if (WaterSubsystem)
+			{
+				const FVector ImpactVel(GetVelocity().X * 0.35, GetVelocity().Y * 0.35, -FMath::Lerp(120.0f, 340.0f, EntrySpeedAlpha));
+				WaterSubsystem->RegisterWaterImpact(SplashLoc, ImpactVel, (CurrentWaterState == EHuntWaterState::Swimming) ? 75.0f : 52.0f);
+			}
 		}
 
 		OnWaterStateChanged.Broadcast(CurrentWaterState, PrevState);
@@ -782,7 +788,13 @@ void AHuntCharacter::UpdateWaterInteraction(float InDeltaSeconds)
 	{
 		LastWaterSplashTime = CurrentTime;
 		const float StepAlpha = FMath::Clamp(static_cast<float>(Speed2D) / 360.0f, 0.2f, 0.9f);
-		OnWaterSplash.Broadcast(FVector(ActorLoc.X, ActorLoc.Y, CurrentWaterSurfaceZ), StepAlpha);
+		const FVector SplashLoc(ActorLoc.X, ActorLoc.Y, CurrentWaterSurfaceZ);
+		OnWaterSplash.Broadcast(SplashLoc, StepAlpha);
+		if (WaterSubsystem)
+		{
+			const FVector ImpactVel(GetVelocity().X * 0.3, GetVelocity().Y * 0.3, -FMath::Lerp(70.0f, 190.0f, StepAlpha));
+			WaterSubsystem->RegisterWaterImpact(SplashLoc, ImpactVel, (CurrentWaterState == EHuntWaterState::Swimming) ? 62.0f : 42.0f);
+		}
 	}
 
 	// Apply river current advection & swimming surface buoyancy spring

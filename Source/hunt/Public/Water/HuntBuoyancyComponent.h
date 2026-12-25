@@ -79,10 +79,19 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Water|Buoyancy", meta = (ClampMin = "1.0"))
 	float MaxBuoyancyForceMultiplier = 3.5f;
 
+	/** Strength of yaw recirculation torque applied inside eddies behind boulders and bends. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Water|Buoyancy", meta = (ClampMin = "0.0"))
+	float EddyYawTorqueStrength = 1400.0f;
+
+	/** Minimum interval (seconds) between local ripple impacts emitted by moving buoyant props. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Water|Buoyancy", meta = (ClampMin = "0.05"))
+	float WakeImpactInterval = 0.15f;
+
 private:
 	TWeakObjectPtr<UPrimitiveComponent> SimulatingPrimitive;
 	float OriginalAngularDamping = 0.0f;
 	bool bWasSubmergedLastTick = false;
 	bool bIsInWater = false;
 	float CurrentSubmergedRatio = 0.0f;
+	float WakeImpactCooldown = 0.0f;
 };

@@ -305,10 +305,6 @@ void AHuntAnimalCharacter::UpdateSlopeAlignment(float DeltaSeconds)
 void AHuntAnimalCharacter::UpdateWaterInteraction(float DeltaSeconds)
 {
 	WaterRippleCooldown = FMath::Max(0.0f, WaterRippleCooldown - DeltaSeconds);
-	if (WaterRippleCooldown > 0.0f)
-	{
-		return;
-	}
 
 	UWorld* World = GetWorld();
 	if (!World)
@@ -322,8 +318,33 @@ void AHuntAnimalCharacter::UpdateWaterInteraction(float DeltaSeconds)
 		return;
 	}
 
+	const float CapsuleHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 52.0f;
+	const FVector ActorLoc = GetActorLocation();
+	const FVector FeetLoc(ActorLoc.X, ActorLoc.Y, ActorLoc.Z - CapsuleHalfHeight);
+
 	FHuntWaterQueryResult WaterResult;
-	if (!WaterSub->QueryWaterAtLocation(GetActorLocation(), WaterResult) || !WaterResult.bInWater)
+	if (!WaterSub->QueryFlowFieldAtLocation(FeetLoc, WaterResult) || !WaterResult.bInWater || WaterResult.ImmersionDepth <= 3.0f)
+	{
+		return;
+	}
+
+	// Apply gentle downstream river current advection when wading/crossing (skip RunInPlace test actors).
+	if (!IsForceRunInPlace() && DeltaSeconds > KINDA_SMALL_NUMBER)
+	{
+		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+		{
+			const float DepthAlpha = FMath::Clamp(WaterResult.ImmersionDepth / 90.0f, 0.1f, 0.7f);
+			const FVector HorizontalFlow(WaterResult.FlowVelocity.X, WaterResult.FlowVelocity.Y, 0.0);
+			if (!HorizontalFlow.IsNearlyZero(1.0))
+			{
+				const float BlendAlpha = FMath::Clamp(DeltaSeconds * 2.0f * DepthAlpha, 0.0f, 1.0f);
+				MoveComp->Velocity.X += HorizontalFlow.X * BlendAlpha;
+				MoveComp->Velocity.Y += HorizontalFlow.Y * BlendAlpha;
+			}
+		}
+	}
+
+	if (WaterRippleCooldown > 0.0f)
 	{
 		return;
 	}
@@ -334,11 +355,10 @@ void AHuntAnimalCharacter::UpdateWaterInteraction(float DeltaSeconds)
 		return;
 	}
 
-	FHuntWaterDisturber Disturber;
-	Disturber.WorldLocation = FVector(GetActorLocation().X, GetActorLocation().Y, WaterResult.SurfaceHeightZ);
-	Disturber.Radius = IsForceRunInPlace() ? 58.0f : 46.0f;
-	Disturber.Strength = IsForceRunInPlace() ? -1.15f : -0.70f;
-	WaterSub->SubmitWaterDisturber(Disturber);
+	const FVector ImpactLoc(ActorLoc.X, ActorLoc.Y, WaterResult.SurfaceHeightZ);
+	const float Radius = IsForceRunInPlace() ? 58.0f : 44.0f;
+	const float ImpactSpeed = IsForceRunInPlace() ? 220.0f : FMath::Clamp(static_cast<float>(GetVelocity().Size2D()) * 0.75f, 80.0f, 180.0f);
+	WaterSub->RegisterWaterImpact(ImpactLoc, FVector(GetVelocity().X * 0.25, GetVelocity().Y * 0.25, -ImpactSpeed), Radius);
 
 	WaterRippleCooldown = WaterRippleInterval;
 }

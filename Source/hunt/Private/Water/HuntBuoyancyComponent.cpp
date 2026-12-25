@@ -165,13 +165,30 @@ void UHuntBuoyancyComponent::TickComponent(float InDeltaTime, ELevelTick InTickT
 	{
 		const FVector OwnerPos = Prim->GetComponentLocation();
 		FHuntWaterQueryResult CenterQuery;
-		WaterSubsystem->QueryWaterAtLocation(OwnerPos, CenterQuery);
-		const float RelSpeed = static_cast<float>((Prim->GetPhysicsLinearVelocity() - CenterQuery.FlowVelocity).Size());
-		FHuntWaterDisturber Wake;
-		Wake.WorldLocation = FVector(OwnerPos.X, OwnerPos.Y, CenterQuery.SurfaceHeightZ);
-		Wake.Radius = 62.0f;
-		Wake.Strength = -FMath::Clamp(RelSpeed / 180.0f, 0.12f, 0.85f) * 0.42f;
-		WaterSubsystem->SubmitWaterDisturber(Wake);
+		WaterSubsystem->QueryFlowFieldAtLocation(OwnerPos, CenterQuery);
+
+		// Spin gently inside eddies behind rocks and inside bends.
+		if (CenterQuery.EddyFactor > KINDA_SMALL_NUMBER && EddyYawTorqueStrength > KINDA_SMALL_NUMBER)
+		{
+			const float EddySign = (CenterQuery.FlowVelocity.Y >= 0.0) ? 1.0f : -1.0f;
+			const float YawTorque = EddySign * CenterQuery.EddyFactor * EddyYawTorqueStrength * CurrentSubmergedRatio * Mass * 0.05f;
+			Prim->AddTorqueInRadians(FVector(0.0, 0.0, YawTorque));
+		}
+
+		WakeImpactCooldown = FMath::Max(0.0f, WakeImpactCooldown - InDeltaTime);
+		const FVector RelVel = Prim->GetPhysicsLinearVelocity() - CenterQuery.FlowVelocity;
+		const float RelSpeed = static_cast<float>(RelVel.Size());
+		if (WakeImpactCooldown <= 0.0f && RelSpeed > 35.0f)
+		{
+			WakeImpactCooldown = WakeImpactInterval;
+			const FVector ImpactLoc(OwnerPos.X, OwnerPos.Y, CenterQuery.SurfaceHeightZ);
+			const FVector ImpactVel(RelVel.X * 0.35, RelVel.Y * 0.35, -FMath::Clamp(RelSpeed * 0.5f, 45.0f, 180.0f));
+			WaterSubsystem->RegisterWaterImpact(ImpactLoc, ImpactVel, 62.0f);
+		}
+	}
+	else
+	{
+		WakeImpactCooldown = 0.0f;
 	}
 
 	if (bIsInWater != bWasSubmergedLastTick)

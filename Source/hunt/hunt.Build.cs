@@ -27,7 +27,11 @@ public class hunt : ModuleRules
 			{
 				"InputCore",
 				"EnhancedInput",
-				"MotionWarping"
+				"MotionWarping",
+				"Water",
+				"WaterAdvanced",
+				"Niagara",
+				"GameplayTags"
 			}
 		);
 
