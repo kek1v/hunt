@@ -30,6 +30,18 @@ namespace HuntFoliageMPCNames
 		TEXT("Bending Strength_3"), TEXT("Bending Strength_4"), TEXT("Bending Strength_5")
 	};
 	static const FName LegacyPlayerLocation(TEXT("PlayerLocation"));
+	static TWeakObjectPtr<UMaterialParameterCollection> CachedSpruceBendingMPC;
+
+	static UMaterialParameterCollection* GetSpruceBendingMPC()
+	{
+		if (!CachedSpruceBendingMPC.IsValid())
+		{
+			CachedSpruceBendingMPC = LoadObject<UMaterialParameterCollection>(
+				nullptr,
+				TEXT("/Game/PN_interactiveSpruceForest/Materials/MaterialFunctions/PN_BendingParameters.PN_BendingParameters"));
+		}
+		return CachedSpruceBendingMPC.Get();
+	}
 }
 
 bool UHuntFoliageInteractionSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -52,6 +64,7 @@ void UHuntFoliageInteractionSubsystem::Initialize(FSubsystemCollectionBase& Coll
 void UHuntFoliageInteractionSubsystem::Deinitialize()
 {
 	RegisteredBenders.Reset();
+	HuntFoliageMPCNames::CachedSpruceBendingMPC.Reset();
 	Super::Deinitialize();
 }
 
@@ -83,6 +96,7 @@ void UHuntFoliageInteractionSubsystem::EnsureMPCsLoaded()
 	LegacyFoliageMPC = LoadObject<UMaterialParameterCollection>(
 		nullptr,
 		TEXT("/Game/Environment/Materials/MPC_HuntFoliage.MPC_HuntFoliage"));
+	HuntFoliageMPCNames::GetSpruceBendingMPC();
 }
 
 void UHuntFoliageInteractionSubsystem::RegisterBender(
@@ -176,6 +190,7 @@ void UHuntFoliageInteractionSubsystem::WriteEmptySlot(int32 SlotIndex)
 
 	ZeroMPC(BendingMPC);
 	ZeroMPC(FrostscapeBendingMPC);
+	ZeroMPC(HuntFoliageMPCNames::GetSpruceBendingMPC());
 }
 
 void UHuntFoliageInteractionSubsystem::Tick(float DeltaTime)
@@ -221,6 +236,8 @@ void UHuntFoliageInteractionSubsystem::Tick(float DeltaTime)
 
 	UMaterialParameterCollectionInstance* BendingInst = BendingMPC ? World->GetParameterCollectionInstance(BendingMPC) : nullptr;
 	UMaterialParameterCollectionInstance* FrostscapeInst = FrostscapeBendingMPC ? World->GetParameterCollectionInstance(FrostscapeBendingMPC) : nullptr;
+	UMaterialParameterCollection* SpruceMPC = HuntFoliageMPCNames::GetSpruceBendingMPC();
+	UMaterialParameterCollectionInstance* SpruceInst = SpruceMPC ? World->GetParameterCollectionInstance(SpruceMPC) : nullptr;
 	UMaterialParameterCollectionInstance* LegacyInst = LegacyFoliageMPC ? World->GetParameterCollectionInstance(LegacyFoliageMPC) : nullptr;
 
 	const float SafeDelta = FMath::Max(DeltaTime, KINDA_SMALL_NUMBER);
@@ -277,6 +294,7 @@ void UHuntFoliageInteractionSubsystem::Tick(float DeltaTime)
 
 		WriteSlot(BendingInst);
 		WriteSlot(FrostscapeInst);
+		WriteSlot(SpruceInst);
 
 		if (Index == 0 && LegacyInst)
 		{
