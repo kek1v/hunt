@@ -35,6 +35,11 @@ public class hunt : ModuleRules
 			}
 		);
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("RenderCore");
+		}
+
 		bool bEnableHuntDebug = Target.Configuration != UnrealTargetConfiguration.Shipping;
 		PublicDefinitions.Add(bEnableHuntDebug ? "HUNT_WITH_DEBUG=1" : "HUNT_WITH_DEBUG=0");
 	}

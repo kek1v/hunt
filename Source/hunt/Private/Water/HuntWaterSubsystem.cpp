@@ -15,7 +15,12 @@
 #include "WaterSubsystem.h"
 
 #if WITH_EDITOR
+#include "Engine/TextureRenderTarget2D.h"
+#include "FFTOceanPatchSubsystem.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "RenderingThread.h"
 #include "ShallowWaterRiverActor.h"
+#include "UObject/UObjectIterator.h"
 #include "WaterBodyActor.h"
 #endif
 
@@ -85,6 +90,13 @@ void UHuntWaterSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			WaterBodyAddedDelegateHandle = WaterBodyManager->OnWaterBodyAdded.AddUObject(
 				this, &UHuntWaterSubsystem::HandleWaterBodyAdded);
 		}
+#if WITH_EDITOR
+		if (World->WorldType == EWorldType::Editor)
+		{
+			WorldCleanupDelegateHandle = FWorldDelegates::OnWorldCleanup.AddUObject(
+				this, &UHuntWaterSubsystem::HandleWorldCleanup);
+		}
+#endif
 	}
 }
 
@@ -122,6 +134,14 @@ void UHuntWaterSubsystem::Deinitialize()
 		}
 	}
 
+#if WITH_EDITOR
+	if (WorldCleanupDelegateHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupDelegateHandle);
+		WorldCleanupDelegateHandle.Reset();
+	}
+#endif
+
 	CachedBakedSimDomains.Reset();
 	CachedLakeContours.Reset();
 	RegisteredWaterBodies.Reset();
@@ -151,6 +171,69 @@ void UHuntWaterSubsystem::HandleWaterBodyAdded(UWaterBodyComponent* InWaterBodyC
 		CacheBakedComponent(InWaterBodyComponent->GetBakedShallowWaterSimulation());
 	}
 }
+
+#if WITH_EDITOR
+void UHuntWaterSubsystem::HandleWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
+{
+	UWorld* EditorWorld = GetWorld();
+	if (!EditorWorld || EditorWorld->WorldType != EWorldType::Editor || !InWorld || InWorld == EditorWorld || !InWorld->IsPlayInEditor())
+	{
+		return;
+	}
+
+	// Guard against UE 5.9 WaterAdvanced PIE teardown crash (UE-23902):
+	// PIE's UpdateRenderState binds PIE's transient OceanNormalRT to NormalDetailTex on transient MIDs.
+	// Clear/rebind all MIDs holding PIE's OceanNormalRT and flush rendering commands BEFORE GC frees it.
+	UTextureRenderTarget2D* EditorNormalRT = nullptr;
+	if (UFFTOceanPatchSubsystem* OceanSubsystem = EditorWorld->GetSubsystem<UFFTOceanPatchSubsystem>())
+	{
+		EditorNormalRT = OceanSubsystem->GetOceanNormalRT(EditorWorld);
+	}
+
+	static const FName NormalDetailParamName(TEXT("NormalDetailTex"));
+	const FHashedMaterialParameterInfo NormalDetailParam(NormalDetailParamName);
+	int32 ReboundCount = 0;
+
+	for (TObjectIterator<UMaterialInstanceDynamic> It; It; ++It)
+	{
+		UMaterialInstanceDynamic* MID = *It;
+		if (!IsValid(MID))
+		{
+			continue;
+		}
+
+		UTexture* CurrentTex = nullptr;
+		if (MID->GetTextureParameterValue(NormalDetailParam, CurrentTex, /*bOveriddenOnly=*/ true) && CurrentTex)
+		{
+			const bool bStaleOrPIE = !IsValid(CurrentTex)
+				|| CurrentTex->IsIn(InWorld)
+				|| CurrentTex->GetTypedOuter<UWorld>() == InWorld;
+			if (bStaleOrPIE)
+			{
+				const bool bMIDInPIE = MID->IsIn(InWorld) || MID->GetTypedOuter<UWorld>() == InWorld;
+				MID->SetTextureParameterValue(NormalDetailParamName, bMIDInPIE ? nullptr : EditorNormalRT);
+				++ReboundCount;
+			}
+		}
+	}
+
+	for (TActorIterator<AShallowWaterRiver> It(EditorWorld); It; ++It)
+	{
+		if (UShallowWaterRiverComponent* RiverComp = It->FindComponentByClass<UShallowWaterRiverComponent>())
+		{
+			if (RiverComp->RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim
+				|| RiverComp->RenderState == EShallowWaterRenderState::BakedSim)
+			{
+				RiverComp->UpdateRenderState();
+			}
+		}
+	}
+
+	FlushRenderingCommands();
+
+	UE_LOG(LogTemp, Log, TEXT("HuntWaterSubsystem: Rebound %d NormalDetailTex MID(s) on PIE world cleanup"), ReboundCount);
+}
+#endif
 
 void UHuntWaterSubsystem::CacheBakedComponent(UBakedShallowWaterSimulationComponent* InBakedComponent)
 {

@@ -57,7 +57,8 @@ RIVER_VALLEY_ANCHORS: List[Tuple[float, float]] = [
 
 LAYER_NAMES = ("Grass", "ForestFloor", "Dirt", "Mud", "Rock")
 
-# Realistic scanned rock meshes only (excludes low-poly placeholder SM_HuntRock_* / SM_HuntBoulder_Flat)
+# Realistic scanned rock meshes only (excludes low-poly placeholder SM_HuntRock_* / SM_HuntBoulder_Flat).
+# Keep river placement sparse (~10 rocks across 2.15 km, ~110-280 m spacing, lateral bank offsets) to avoid repetition.
 REALISTIC_RIVER_BOULDER_MESHES: Tuple[str, ...] = (
     "/Game/Frostscape/Meshes/SM_Rock_A",
     "/Game/Frostscape/Meshes/SM_Rock_B",
@@ -65,6 +66,12 @@ REALISTIC_RIVER_BOULDER_MESHES: Tuple[str, ...] = (
     "/Game/Frostscape/Meshes/SM_Rock_D",
     "/Game/Frostscape/Meshes/SM_Rock_E",
     "/Game/Frostscape/Meshes/SM_Rock_F",
+    "/Game/MWLandscapeAutoMaterial/Meshes/Cover/SM_MWAM_StoneA",
+    "/Game/MWLandscapeAutoMaterial/Meshes/Cover/SM_MWAM_StoneB",
+    "/Game/MWLandscapeAutoMaterial/Meshes/Cover/SM_MWAM_StoneC",
+    "/Game/MWLandscapeAutoMaterial/Meshes/Cover/SM_MWAM_StoneD",
+    "/Game/Frostscape/Meshes/SM_Cliff_01",
+    "/Game/Frostscape/Meshes/SM_Cliff_04",
 )
 
 

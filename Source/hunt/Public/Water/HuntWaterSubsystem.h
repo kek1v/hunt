@@ -214,6 +214,9 @@ private:
 
 	void HandleActorSpawned(AActor* InActor);
 	void HandleWaterBodyAdded(UWaterBodyComponent* InWaterBodyComponent);
+#if WITH_EDITOR
+	void HandleWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
+#endif
 	void CacheBakedComponent(UBakedShallowWaterSimulationComponent* InBakedComponent);
 	void EnsureDefaultHydrologyProfile() const;
 
@@ -234,4 +237,7 @@ private:
 	TArray<FHuntWaterDisturber> PendingDisturbers;
 	FDelegateHandle ActorSpawnedDelegateHandle;
 	FDelegateHandle WaterBodyAddedDelegateHandle;
+#if WITH_EDITOR
+	FDelegateHandle WorldCleanupDelegateHandle;
+#endif
 };
