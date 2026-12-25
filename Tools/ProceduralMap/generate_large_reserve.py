@@ -168,9 +168,52 @@ def _eval_polyline(anchors: List[Tuple[float, float]], t: float) -> Tuple[float,
     return ax + (bx - ax) * frac, ay + (by - ay) * frac
 
 
+def _pchip_interp(xs: List[float], ys: List[float], xq: float) -> float:
+    """Monotone cubic Hermite (Fritsch-Carlson) interpolation without overshoot."""
+    n = len(xs)
+    if xq <= xs[0]:
+        return ys[0]
+    if xq >= xs[-1]:
+        return ys[-1]
+    h = [xs[i + 1] - xs[i] for i in range(n - 1)]
+    delta = [(ys[i + 1] - ys[i]) / h[i] for i in range(n - 1)]
+    m = [0.0] * n
+    m[0] = ((2.0 * h[0] + h[1]) * delta[0] - h[0] * delta[1]) / (h[0] + h[1]) if n > 2 else delta[0]
+    if m[0] * delta[0] <= 0.0:
+        m[0] = 0.0
+    elif abs(m[0]) > 3.0 * abs(delta[0]):
+        m[0] = 3.0 * delta[0]
+    m[-1] = ((2.0 * h[-1] + h[-2]) * delta[-1] - h[-1] * delta[-2]) / (h[-1] + h[-2]) if n > 2 else delta[-1]
+    if m[-1] * delta[-1] <= 0.0:
+        m[-1] = 0.0
+    elif abs(m[-1]) > 3.0 * abs(delta[-1]):
+        m[-1] = 3.0 * delta[-1]
+    for i in range(1, n - 1):
+        if delta[i - 1] * delta[i] <= 0.0:
+            m[i] = 0.0
+        else:
+            w1 = 2.0 * h[i] + h[i - 1]
+            w2 = h[i] + 2.0 * h[i - 1]
+            m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i])
+    k = 0
+    for i in range(n - 1):
+        if xs[i] <= xq <= xs[i + 1]:
+            k = i
+            break
+    t = (xq - xs[k]) / h[k]
+    t2 = t * t
+    t3 = t2 * t
+    return (
+        (2.0 * t3 - 3.0 * t2 + 1.0) * ys[k]
+        + (t3 - 2.0 * t2 + t) * h[k] * m[k]
+        + (-2.0 * t3 + 3.0 * t2) * ys[k + 1]
+        + (t3 - t2) * h[k] * m[k + 1]
+    )
+
+
 def build_river_centerline(
     num_points: int = 192,
-    mean_width_cm: float = 1350.0,
+    mean_width_cm: float = 2650.0,
     spacing_widths_min: float = 5.0,
     spacing_widths_max: float = 7.0,
     spacing_jitter: float = 0.18,
@@ -178,8 +221,9 @@ def build_river_centerline(
     pool_v_max: float = 40.0,
     riffle_v_min: float = 80.0,
     riffle_v_max: float = 150.0,
+    width_seed: int = 91427,
 ) -> List[Dict[str, float]]:
-    """Generate scale-independent meandering river points with pool-riffle alternation."""
+    """Generate scale-independent meandering river points with non-periodic random widths."""
     smooth_valley = _smooth_anchors(RIVER_VALLEY_ANCHORS, passes=3)
     raw_xy: List[Tuple[float, float]] = []
 
@@ -199,9 +243,9 @@ def build_river_centerline(
 
         # Multi-harmonic meandering scaled strictly by channel width
         offset = amp * (
-            2.15 * mean_width_cm * math.sin(u * 2.0 * math.pi * 6.2 + 0.4)
-            + 0.85 * mean_width_cm * math.sin(u * 2.0 * math.pi * 11.4 - 0.7)
-            + 0.45 * mean_width_cm * math.cos(u * 2.0 * math.pi * 17.5 + 1.2)
+            1.10 * mean_width_cm * math.sin(u * 2.0 * math.pi * 6.2 + 0.4)
+            + 0.43 * mean_width_cm * math.sin(u * 2.0 * math.pi * 11.4 - 0.7)
+            + 0.23 * mean_width_cm * math.cos(u * 2.0 * math.pi * 17.5 + 1.2)
         )
         raw_xy.append((bx + nx * offset, by + ny * offset))
 
@@ -209,6 +253,32 @@ def build_river_centerline(
     for i in range(1, num_points):
         arc_s.append(arc_s[-1] + math.hypot(raw_xy[i][0] - raw_xy[i - 1][0], raw_xy[i][1] - raw_xy[i - 1][1]))
     total_len = arc_s[-1]
+
+    # Irregularly spaced random control knots for non-periodic widening/narrowing (~17.5–35.5 m, mouth ~35–44 m)
+    rng = random.Random(width_seed)
+    mouth_start = max(1, int(num_points * 0.93))
+    mouth_mid = max(mouth_start + 1, int(num_points * 0.965))
+    w_knots_x: List[float] = [0.0]
+    while w_knots_x[-1] < mouth_start - 8:
+        nxt = w_knots_x[-1] + rng.randint(5, 21)
+        if nxt >= mouth_start - 3:
+            break
+        w_knots_x.append(float(nxt))
+    w_knots_x.extend([float(mouth_start), float(mouth_mid), float(num_points - 1)])
+    w_knots_y: List[float] = [
+        rng.uniform(1750.0, 3550.0) if kx < mouth_start
+        else (rng.uniform(2700.0, 3450.0) if kx == mouth_start
+              else (rng.uniform(3500.0, 4100.0) if kx == mouth_mid else 4350.0))
+        for kx in w_knots_x
+    ]
+
+    d_knots_x: List[float] = [0.0]
+    while d_knots_x[-1] < mouth_start - 2:
+        d_knots_x.append(float(min(mouth_start + 4, int(d_knots_x[-1]) + rng.randint(7, 19))))
+    if d_knots_x[-1] < num_points - 1:
+        d_knots_x.append(float(num_points - 1))
+    d_knots_y: List[float] = [rng.uniform(180.0, 270.0) for _ in d_knots_x]
+    d_knots_y[-1] = 240.0
 
     mean_spacing = 0.5 * (spacing_widths_min + spacing_widths_max) * mean_width_cm
     out: List[Dict[str, float]] = []
@@ -239,15 +309,8 @@ def build_river_centerline(
             signed_curv = (ax * by - ay * bx) / (al * bl)
         curv = min(1.0, abs(signed_curv) * 4.5)
 
-        w_pool = 1580.0 + 180.0 * math.sin(s * 0.00025)
-        w_riffle = 940.0 + 110.0 * math.cos(s * 0.00031)
-        width = w_pool * (1.0 - riffle) + w_riffle * riffle
-        # Subtle widening into river mouth
-        width += 900.0 * (_smoothstep(0.90, 1.0, u) ** 1.5)
-
-        d_pool = (195.0 + 40.0 * curv) * (1.0 + 0.10 * math.sin(s * 0.00018))
-        d_riffle = 52.0 + 16.0 * curv
-        depth = d_pool * (1.0 - riffle) + d_riffle * riffle
+        width = max(1750.0, min(4450.0, _pchip_interp(w_knots_x, w_knots_y, float(i))))
+        depth = max(165.0, min(275.0, _pchip_interp(d_knots_x, d_knots_y, float(i))))
 
         v_pool = pool_v_min + (pool_v_max - pool_v_min) * (0.45 + 0.35 * curv)
         v_riffle = riffle_v_min + (riffle_v_max - riffle_v_min) * (0.55 + 0.25 * math.sin(s * 0.00038 + 0.7))
