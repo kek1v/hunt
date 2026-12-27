@@ -7,6 +7,8 @@
 #include "HuntPlayerController.generated.h"
 
 class AHuntCharacter;
+class SHuntGraphicsMenu;
+class UGameViewportClient;
 class UHuntInputConfig;
 class UInputMappingContext;
 struct FInputActionValue;
@@ -23,6 +25,11 @@ class HUNT_API AHuntPlayerController : public APlayerController
 public:
 	AHuntPlayerController() = default;
 
+	UFUNCTION(Exec)
+	void HuntGraphics();
+
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+
 	/** Adds an Input Mapping Context to the local player's Enhanced Input subsystem. */
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Input")
 	void AddInputMappingContext(const UInputMappingContext* InMappingContext, int32 InPriority = 0);
@@ -33,6 +40,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupInputComponent() override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
@@ -78,6 +86,12 @@ protected:
 	float ViewPitchMaxDegrees = 80.0f;
 
 private:
+	void CloseGraphicsMenu();
+	TSharedPtr<SHuntGraphicsMenu> GraphicsMenu;
+	TWeakObjectPtr<UGameViewportClient> MenuViewport;
+	bool bPausedForMenu = false;
+	bool bCursorBeforeMenu = false;
+
 	void ApplyCameraPitchLimits();
 
 	void HandleMoveInput(const FInputActionValue& InInputActionValue);

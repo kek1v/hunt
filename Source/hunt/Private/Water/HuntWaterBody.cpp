@@ -4,6 +4,128 @@
 #include "Components/SceneComponent.h"
 #include "Components/SplineComponent.h"
 #include "Engine/World.h"
+#include "Misc/FileHelper.h"
+
+namespace
+{
+	// Little-endian record written by Tools/Montana/river_field.py. All units in cm and seconds.
+	struct FRiverSample
+	{
+		uint32 Key;
+		float Z;
+		float Depth;
+		int16 VX, VY;
+	};
+	static_assert(sizeof(FRiverSample) == 16);
+
+	FRiverSample ReadRiverSample(const TArray<uint8>& Bytes, int32 Index)
+	{
+		FRiverSample S;
+		FMemory::Memcpy(&S, Bytes.GetData() + Index * sizeof(S), sizeof(S));
+		return S;
+	}
+}
+
+#if WITH_EDITOR
+bool AHuntWaterBody::ImportRiverGrid(const FString& Filename, int32 Resolution, double SpacingCm)
+{
+	TArray<uint8> Bytes;
+	if (Resolution < 2 || Resolution > 32768 || !FMath::IsFinite(SpacingCm) || SpacingCm <= 0 ||
+		!FFileHelper::LoadFileToArray(Bytes, *Filename) || Bytes.IsEmpty() || Bytes.Num() % sizeof(FRiverSample))
+	{
+		return false;
+	}
+	uint32 Previous = 0;
+	const int32 Count = Bytes.Num() / sizeof(FRiverSample);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const FRiverSample S = ReadRiverSample(Bytes, I);
+		if ((I && S.Key <= Previous) || S.Key >= uint32(Resolution * Resolution) ||
+			!FMath::IsFinite(S.Z) || !FMath::IsFinite(S.Depth))
+		{
+			return false;
+		}
+		Previous = S.Key;
+	}
+	Modify();
+	RiverSamples = MoveTemp(Bytes);
+	GridResolution = Resolution;
+	GridSpacingCm = SpacingCm;
+	WaterBodyType = EHuntWaterBodyType::RiverGrid;
+	return true;
+}
+#endif
+
+bool AHuntWaterBody::QueryRiverGrid(const FVector& Location, FHuntWaterQueryResult& Result) const
+{
+	if (GridSpacingCm <= 0 || GridResolution < 2 || RiverSamples.IsEmpty())
+	{
+		return false;
+	}
+	const FVector P = (Location - GetActorLocation()) / GridSpacingCm;
+	const double X = P.X + (GridResolution - 1) * 0.5;
+	const double Y = P.Y + (GridResolution - 1) * 0.5;
+	if (X < 0 || Y < 0 || X >= GridResolution - 1 || Y >= GridResolution - 1)
+	{
+		return false;
+	}
+
+	// Match the NW-SE triangle diagonal used by Landscape and the rendered surface.
+	const int32 I = FMath::FloorToInt(X), J = FMath::FloorToInt(Y);
+	const double U = X - I, V = Y - J;
+	const uint32 A = J * GridResolution + I;
+	const uint32 Keys[] = { A, A + uint32(U >= V ? 1 : GridResolution), A + GridResolution + 1 };
+	const double Weights[] = { 1 - FMath::Max(U, V), FMath::Abs(U - V), FMath::Min(U, V) };
+	double Z = 0, Depth = 0;
+	FVector Flow = FVector::ZeroVector;
+	float Heights[3];
+	const int32 Count = RiverSamples.Num() / sizeof(FRiverSample);
+	for (int32 K = 0; K < 3; ++K)
+	{
+		int32 Lo = 0, Hi = Count;
+		while (Lo < Hi)
+		{
+			const int32 Mid = (Lo + Hi) / 2;
+			if (ReadRiverSample(RiverSamples, Mid).Key < Keys[K])
+			{
+				Lo = Mid + 1;
+			}
+			else
+			{
+				Hi = Mid;
+			}
+		}
+		if (Lo == Count)
+		{
+			return false;
+		}
+		const FRiverSample S = ReadRiverSample(RiverSamples, Lo);
+		if (S.Key != Keys[K])
+		{
+			return false;
+		}
+		Heights[K] = S.Z;
+		Z += Weights[K] * S.Z;
+		Depth += Weights[K] * S.Depth;
+		Flow += Weights[K] * FVector(S.VX, S.VY, 0);
+	}
+	Z += GetActorLocation().Z;
+	if (Depth <= 0 || Location.Z < Z - Depth - 5.0)
+	{
+		return false;
+	}
+	const double D1 = Heights[0] - Heights[1], D2 = Heights[1] - Heights[2];
+	Result.SurfaceNormal = FVector(U >= V ? D1 : D2, U >= V ? D2 : D1, GridSpacingCm).GetSafeNormal();
+	Result.bInWater = true;
+	Result.SurfaceHeightZ = static_cast<float>(Z);
+	Result.BedHeightZ = static_cast<float>(Z - Depth);
+	Result.WaterColumnDepth = static_cast<float>(Depth);
+	Result.ImmersionDepth = static_cast<float>(FMath::Max(0.0, Z - Location.Z));
+	Result.ChannelCenterFactor = FMath::Min(Result.WaterColumnDepth / 55.0f, 1.f);
+	Result.SurfaceFlowVelocity = Result.FlowVelocity = Flow;
+	Result.WaterBody = const_cast<AHuntWaterBody*>(this);
+	return true;
+}
 
 AHuntWaterBody::AHuntWaterBody()
 {
@@ -76,6 +198,11 @@ float AHuntWaterBody::EvaluateWaveOffset(const FVector& InWorldLocation, float I
 bool AHuntWaterBody::QueryWaterAtLocation(const FVector& InWorldLocation, float InWorldTimeSeconds, FHuntWaterQueryResult& OutResult) const
 {
 	OutResult = FHuntWaterQueryResult();
+
+	if (WaterBodyType == EHuntWaterBodyType::RiverGrid)
+	{
+		return QueryRiverGrid(InWorldLocation, OutResult);
+	}
 
 	if (WaterBodyType == EHuntWaterBodyType::Lake)
 	{

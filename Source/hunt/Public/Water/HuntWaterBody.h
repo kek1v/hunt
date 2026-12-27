@@ -17,7 +17,8 @@ UENUM(BlueprintType)
 enum class EHuntWaterBodyType : uint8
 {
 	Lake,
-	River
+	River,
+	RiverGrid
 };
 
 /**
@@ -44,6 +45,12 @@ public:
 
 	USplineComponent* GetWaterSpline() const { return WaterSpline; }
 
+#if WITH_EDITOR
+	/** Import sorted, sparse samples from the terrain pipeline into this actor's package. */
+	UFUNCTION(BlueprintCallable, Category = "Hunt|Water|Editor")
+	bool ImportRiverGrid(const FString& Filename, int32 Resolution, double SpacingCm);
+#endif
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
@@ -51,6 +58,16 @@ protected:
 	float EvaluateWaveOffset(const FVector& InWorldLocation, float InWorldTimeSeconds) const;
 	bool QueryLake(const FVector& InWorldLocation, float InWorldTimeSeconds, FHuntWaterQueryResult& OutResult) const;
 	bool QueryRiver(const FVector& InWorldLocation, float InWorldTimeSeconds, FHuntWaterQueryResult& OutResult) const;
+	bool QueryRiverGrid(const FVector& Location, FHuntWaterQueryResult& Result) const;
+
+	UPROPERTY()
+	TArray<uint8> RiverSamples;
+
+	UPROPERTY()
+	int32 GridResolution = 0;
+
+	UPROPERTY()
+	double GridSpacingCm = 0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Water")
 	TObjectPtr<USceneComponent> SceneRoot;

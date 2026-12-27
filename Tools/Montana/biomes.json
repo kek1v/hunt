@@ -1,0 +1,17 @@
+{
+  "north_bonus": 0.09,
+  "mixed_max_m": 1260,
+  "alpine_min_m": 2120,
+  "riparian_m": 28,
+  "rock_min_deg": 41,
+  "classes": [
+    {"id": 0, "name": "Water", "assets": []},
+    {"id": 1, "name": "Coniferous Forest", "assets": []},
+    {"id": 2, "name": "Mixed Forest", "assets": []},
+    {"id": 3, "name": "Alpine", "assets": []},
+    {"id": 4, "name": "Grassland", "assets": []},
+    {"id": 5, "name": "Riparian", "assets": []},
+    {"id": 6, "name": "Wetland", "assets": []},
+    {"id": 7, "name": "Rocky Terrain", "assets": []}
+  ]
+}

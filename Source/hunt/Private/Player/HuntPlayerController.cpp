@@ -6,6 +6,11 @@
 #include "Debug/HuntDebugSettings.h"
 #include "Debug/HuntLogChannels.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/GameUserSettings.h"
+#include "InputKeyEventArgs.h"
+#include "UI/SHuntGraphicsMenu.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Input/HuntInputConfig.h"
@@ -36,6 +41,71 @@ void AHuntPlayerController::BeginPlay()
 			TEXT("%s has no DefaultMappingContext assigned. Create BP_HuntPlayerController and assign IMC_Default."),
 			*GetName());
 	}
+}
+
+bool AHuntPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	if (Params.Event == IE_Pressed && (Params.Key == EKeys::F10 || Params.Key == EKeys::Escape)
+		&& IsLocalController())
+	{
+		HuntGraphics();
+		return true;
+	}
+	return Super::InputKey(Params);
+}
+
+void AHuntPlayerController::HuntGraphics()
+{
+	if (GraphicsMenu)
+	{
+		CloseGraphicsMenu();
+		return;
+	}
+
+	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
+	if (!IsLocalController() || !Viewport || !Settings)
+	{
+		return;
+	}
+
+	MenuViewport = Viewport;
+	bCursorBeforeMenu = ShouldShowMouseCursor();
+	FlushPressedKeys();
+	bPausedForMenu = !IsPaused() && SetPause(true);
+	GraphicsMenu = SNew(SHuntGraphicsMenu, *Settings)
+		.OnClose(FSimpleDelegate::CreateUObject(this, &ThisClass::CloseGraphicsMenu));
+	Viewport->AddViewportWidgetContent(GraphicsMenu.ToSharedRef(), 100);
+	SetShowMouseCursor(true);
+	SetInputMode(FInputModeUIOnly().SetWidgetToFocus(GraphicsMenu).SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
+}
+
+void AHuntPlayerController::CloseGraphicsMenu()
+{
+	if (!GraphicsMenu)
+	{
+		return;
+	}
+	if (UGameViewportClient* Viewport = MenuViewport.Get())
+	{
+		Viewport->RemoveViewportWidgetContent(GraphicsMenu.ToSharedRef());
+	}
+	GraphicsMenu.Reset();
+	MenuViewport.Reset();
+	SetShowMouseCursor(bCursorBeforeMenu);
+	SetInputMode(FInputModeGameOnly());
+	FlushPressedKeys();
+	if (bPausedForMenu)
+	{
+		bPausedForMenu = false;
+		SetPause(false);
+	}
+}
+
+void AHuntPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	CloseGraphicsMenu();
+	Super::EndPlay(EndPlayReason);
 }
 
 void AHuntPlayerController::ApplyCameraPitchLimits()

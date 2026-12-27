@@ -26,6 +26,8 @@ public class hunt : ModuleRules
 			new string[]
 			{
 				"InputCore",
+				"Slate",
+				"SlateCore",
 				"EnhancedInput",
 				"MotionWarping",
 				"Water",
@@ -38,6 +40,7 @@ public class hunt : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("RenderCore");
+			PrivateDependencyModuleNames.Add("PCG");
 		}
 
 		bool bEnableHuntDebug = Target.Configuration != UnrealTargetConfiguration.Shipping;

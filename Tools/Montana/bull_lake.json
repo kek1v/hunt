@@ -1,0 +1,30 @@
+{
+  "id": "BullLake",
+  "epsg": 26911,
+  "vertical_datum": "NAVD88",
+  "northwest_m": [584500, 5347500],
+  "size_m": 4000,
+  "components": 16,
+  "sections": 2,
+  "quads": 127,
+  "proxy_components": 2,
+  "ue_tiles": 3,
+  "shared_tiles": 4,
+  "world_origin_m": [586500, 5345500, 1024],
+  "height_range_m": [0, 3072],
+  "dem": [
+    {
+      "title": "USGS 1 Meter 11 x58y535 MT_Lincoln_D24",
+      "published": "2026-04-06",
+      "catalog_id": "69e97fd7b66b0183fe17bff7",
+      "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/MT_Lincoln_D24/TIFF/USGS_1M_11_x58y535_MT_Lincoln_D24.tif",
+      "sha256": "48ae510925f58487f5edf56f788d0078b9befc270bf6484b1f35015377361c0f"
+    }
+  ],
+  "nhd_extent_m": [580000,5340000,590000,5350000],
+  "nhd_sha256": {
+    "6": "d16cb314111c5fa1584e32c287275186a1659977a50524bbd2927002f1bd44f0",
+    "9": "ed778c73ea51338d6576fb5992b189f2b94d9f3d5e199f46c1af520d6b0b3e6c",
+    "12": "261e7a4f9a3cc64c47cef177c5219b9135e4755ed2d8a528f8d4bbc494f307b8"
+  }
+}
