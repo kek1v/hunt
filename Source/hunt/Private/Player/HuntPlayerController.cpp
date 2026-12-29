@@ -3,6 +3,7 @@
 #include "Player/HuntPlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Character/HuntCharacter.h"
+#include "Weapons/HuntWinchesterComponent.h"
 #include "Debug/HuntDebugSettings.h"
 #include "Debug/HuntLogChannels.h"
 #include "Engine/LocalPlayer.h"
@@ -69,6 +70,7 @@ void AHuntPlayerController::HuntGraphics()
 		return;
 	}
 
+	HandleAimStopped();
 	MenuViewport = Viewport;
 	bCursorBeforeMenu = ShouldShowMouseCursor();
 	FlushPressedKeys();
@@ -145,6 +147,17 @@ void AHuntPlayerController::SetupInputComponent()
 		return;
 	}
 
+	if (InputConfig->AimAction)
+	{
+		EnhancedInputComp->BindAction(InputConfig->AimAction, ETriggerEvent::Started, this, &ThisClass::HandleAimStarted);
+		EnhancedInputComp->BindAction(InputConfig->AimAction, ETriggerEvent::Completed, this, &ThisClass::HandleAimStopped);
+		EnhancedInputComp->BindAction(InputConfig->AimAction, ETriggerEvent::Canceled, this, &ThisClass::HandleAimStopped);
+	}
+	if (InputConfig->CycleBoltAction)
+	{
+		EnhancedInputComp->BindAction(InputConfig->CycleBoltAction, ETriggerEvent::Started, this, &ThisClass::HandleCycleBolt);
+	}
+
 	if (InputConfig->MoveAction)
 	{
 		EnhancedInputComp->BindAction(InputConfig->MoveAction, ETriggerEvent::Triggered, this, &ThisClass::HandleMoveInput);
@@ -212,6 +225,7 @@ void AHuntPlayerController::OnPossess(APawn* InPawn)
 
 void AHuntPlayerController::OnUnPossess()
 {
+	HandleAimStopped();
 	PossessedHuntCharacter.Reset();
 	Super::OnUnPossess();
 }
@@ -262,6 +276,30 @@ AHuntCharacter* AHuntPlayerController::ResolveControlledHuntCharacter()
 	return PossessedHuntCharacter.Get();
 }
 
+void AHuntPlayerController::HandleAimStarted()
+{
+	if (AHuntCharacter* Hunter = ResolveControlledHuntCharacter())
+	{
+		Hunter->GetWinchester()->SetAimHeld(true);
+	}
+}
+
+void AHuntPlayerController::HandleAimStopped()
+{
+	if (AHuntCharacter* Hunter = ResolveControlledHuntCharacter())
+	{
+		Hunter->GetWinchester()->SetAimHeld(false);
+	}
+}
+
+void AHuntPlayerController::HandleCycleBolt()
+{
+	if (AHuntCharacter* Hunter = ResolveControlledHuntCharacter())
+	{
+		Hunter->GetWinchester()->CycleBolt();
+	}
+}
+
 void AHuntPlayerController::HandleMoveInput(const FInputActionValue& InInputActionValue)
 {
 	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
@@ -277,7 +315,7 @@ void AHuntPlayerController::HandleLookInput(const FInputActionValue& InInputActi
 		const FVector2D RawLook = InInputActionValue.Get<FVector2D>();
 		const double PitchSign = bInvertLookY ? -1.0 : 1.0;
 		const FVector2D ScaledLook(RawLook.X * LookYawScale, RawLook.Y * LookPitchScale * PitchSign);
-		HuntChar->ApplyLookInput(ScaledLook);
+		HuntChar->ApplyLookInput(ScaledLook * HuntChar->GetWinchester()->GetLookScale());
 	}
 }
 

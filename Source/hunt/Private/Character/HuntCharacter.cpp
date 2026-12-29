@@ -2,6 +2,7 @@
 
 #include "Character/HuntCharacter.h"
 #include "Camera/CameraComponent.h"
+#include "Weapons/HuntWinchesterComponent.h"
 #include "Camera/CameraTypes.h"
 #include "Character/HuntClimbComponent.h"
 #include "Character/HuntFootPlacementComponent.h"
@@ -84,6 +85,9 @@ AHuntCharacter::AHuntCharacter()
 	ThirdPersonCameraComponent->bUsePawnControlRotation = false;
 	ThirdPersonCameraComponent->bAutoActivate = false;
 	ThirdPersonCameraComponent->SetFieldOfView(ThirdPersonFOV);
+
+	Winchester = CreateDefaultSubobject<UHuntWinchesterComponent>(TEXT("Winchester"));
+	Winchester->SetupAttachment(CapsuleComp);
 
 	StaminaComponent = CreateDefaultSubobject<UHuntStaminaComponent>(TEXT("StaminaComponent"));
 	InteractionComponent = CreateDefaultSubobject<UHuntInteractionComponent>(TEXT("InteractionComponent"));
@@ -294,16 +298,23 @@ void AHuntCharacter::Tick(float InDeltaSeconds)
 	UpdateFirstPersonCamera(InDeltaSeconds);
 	UpdateThirdPersonCamera(InDeltaSeconds);
 	UpdateCameraInertia(InDeltaSeconds);
+	const bool bWasScoped = Winchester->IsThroughScope();
+	Winchester->UpdatePose(*this, InDeltaSeconds);
+	if (!bIsThirdPerson && FirstPersonMesh && bWasScoped != Winchester->IsThroughScope())
+	{
+		FirstPersonMesh->SetVisibility(!Winchester->IsThroughScope());
+	}
 }
 
 void AHuntCharacter::CalcCamera(float InDeltaTime, FMinimalViewInfo& InOutResult)
 {
 	Super::CalcCamera(InDeltaTime, InOutResult);
+	Winchester->ApplyZoom(InOutResult);
 
 	if (bEnableCameraInertia && !bIsThirdPerson)
 	{
-		InOutResult.Rotation.Pitch += CurrentCameraInertiaPitch;
-		InOutResult.Rotation.Roll += CurrentCameraInertiaRoll;
+		InOutResult.Rotation.Pitch += CurrentCameraInertiaPitch * (1.f - Winchester->GetAimAlpha());
+		InOutResult.Rotation.Roll += CurrentCameraInertiaRoll * (1.f - Winchester->GetAimAlpha());
 	}
 }
 
