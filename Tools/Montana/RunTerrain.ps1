@@ -1,15 +1,18 @@
-param(
-    [ValidateSet('Import','Verify','Guides','Profile','Play','Water','VerifyWater','Highlands','VerifyHighlands','Forest','VerifyForest','Vistas','VerifyVistas','Falls','VerifyFalls')][string]$Action = 'Verify',
+﻿param(
+    [ValidateSet('Import','Verify','Guides','Profile','Play','Water','VerifyWater','Highlands','VerifyHighlands','Forest','VerifyForest','Timber','Vistas','VerifyVistas','Falls','VerifyFalls','Rivers','VerifyRivers','Canyons','VerifyCanyons','MontanaForest','VerifyMontanaForest')][string]$Action = 'Verify',
     [string]$Engine = "$HOME/Epic Games/UE_5.9/Engine",
     [string]$Map = '/Game/Maps/Montana/L_BullLake_4km'
 )
 $ErrorActionPreference = 'Stop'
 $water = $Action -in @('Water','VerifyWater')
 $highlands = $Action -in @('Highlands','VerifyHighlands')
-$forest = $Action -in @('Forest','VerifyForest')
+$forest = $Action -in @('Forest','VerifyForest','Timber')
 $vistas = $Action -in @('Vistas','VerifyVistas')
 $falls = $Action -in @('Falls','VerifyFalls')
-if (($Action -eq 'Play' -or $water -or $highlands -or $forest -or $vistas -or $falls) -and -not $PSBoundParameters.ContainsKey('Map')) {
+$rivers = $Action -in @('Rivers','VerifyRivers')
+$canyons = $Action -in @('Canyons','VerifyCanyons')
+$mforest = $Action -in @('MontanaForest','VerifyMontanaForest')
+if (($Action -eq 'Play' -or $water -or $highlands -or $forest -or $vistas -or $falls -or $rivers -or $canyons -or $mforest) -and -not $PSBoundParameters.ContainsKey('Map')) {
     $Map = '/Game/Maps/Montana/L_BigHole_32km'
 }
 if ($Map -notmatch '^/Game/Maps/Montana/L_[a-zA-Z0-9_]+$') { throw 'Invalid map path' }
@@ -23,6 +26,9 @@ if ($highlands -and -not $valley) { throw 'Highlands requires L_BigHole_32km' }
 if ($forest -and -not $valley) { throw 'Forest requires L_BigHole_32km' }
 if ($vistas -and -not $valley) { throw 'Vistas requires L_BigHole_32km' }
 if ($falls -and -not $valley) { throw 'Falls requires L_BigHole_32km' }
+if ($rivers -and -not $valley) { throw 'Rivers requires L_BigHole_32km' }
+if ($canyons -and -not $valley) { throw 'Canyons requires L_BigHole_32km' }
+if ($mforest -and -not $valley) { throw 'MontanaForest requires L_BigHole_32km' }
 if ($Action -eq 'Vistas') {
     # Detect a locked atlas before saving any external actor packages.
     $atlas = "$root/Content/Environment/Montana/T_BigHoleBiomes.uasset"
@@ -45,7 +51,16 @@ if ($valley) {
     $options += ' -ini:EditorPerProjectUserSettings:[/Script/Engine.WorldPartitionEditorPerProjectUserSettings]:bDisableLoadingOfLastLoadedRegions=True'
 }
 $log = "$out/$Action.log"
-if ($falls) {
+if ($mforest) {
+    $env:HUNT_MONTANA_FOREST_VERIFY = [int]($Action -eq 'VerifyMontanaForest')
+    $options += ' -ExecutePythonScript="'+$PSScriptRoot+'/import_montana_forest.py"'
+} elseif ($canyons) {
+    $env:HUNT_CANYONS_VERIFY = [int]($Action -eq 'VerifyCanyons')
+    $options += ' -ExecutePythonScript="'+$PSScriptRoot+'/import_canyons.py"'
+} elseif ($rivers) {
+    $env:HUNT_RIVERS_VERIFY = [int]($Action -eq 'VerifyRivers')
+    $options += ' -ExecutePythonScript="'+$PSScriptRoot+'/import_rivers.py"'
+} elseif ($falls) {
     $env:HUNT_FALLS_VERIFY = [int]($Action -eq 'VerifyFalls')
     $options += ' -ExecutePythonScript="'+$PSScriptRoot+'/import_falls.py"'
 } elseif ($vistas) {
@@ -53,6 +68,11 @@ if ($falls) {
     $options += ' -ExecutePythonScript="'+$PSScriptRoot+'/import_vistas.py"'
 } elseif ($forest) {
     $env:HUNT_FOREST_VERIFY = [int]($Action -eq 'VerifyForest')
+    if ($Action -eq 'Timber') {
+        & "$root/Saved/MontanaGIS/Scripts/python.exe" "$PSScriptRoot/timber.py"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not derive timber data' }
+        $options += ' -nullrhi -HuntTimber'
+    }
     $options += ' -ExecutePythonScript="'+$PSScriptRoot+'/import_forest.py"'
 } elseif ($highlands) {
     $env:HUNT_VERIFY_HIGHLANDS = [int]($Action -eq 'VerifyHighlands')
@@ -70,14 +90,23 @@ if ($falls) {
 $batch = 0
 do {
     $batch++
-    if ($batch -gt 8) { throw 'Forest import did not finish within 1024 cells' }
-    if ($batch -gt 1) { $log = "$out/Forest-$batch.log" }
-    $proc = Start-Process -FilePath $exe -ArgumentList ($base+$Map+$options+' -abslog="'+$log+'"') -WindowStyle Hidden -PassThru
+    if ($batch -gt 14) { throw 'Batch import did not finish within limit' }
+    if ($batch -gt 1) { $log = "$out/$Action-$batch.log" }
+    $range = if ($Action -eq 'Timber') { " -TimberBatch=$batch" } elseif ($Action -eq 'MontanaForest') { " -MontanaForestBatch=$batch" } else { '' }
+    $proc = Start-Process -FilePath $exe -ArgumentList ($base+$Map+$options+$range+' -abslog="'+$log+'"') -WindowStyle Hidden -PassThru
     $proc.WaitForExit()
     if ($proc.ExitCode -ne 0) { throw "Editor failed ($($proc.ExitCode)), see $log" }
     if ($forest -and -not (Select-String -LiteralPath $log -SimpleMatch 'FOREST: SUCCESS')) { throw "See $log" }
-} while ($Action -eq 'Forest' -and (Select-String -LiteralPath $log -SimpleMatch 'FOREST: MORE'))
-if ($falls) {
+    if ($mforest -and -not (Select-String -LiteralPath $log -Pattern '\[MontanaForest\] (APPLY|VERIFY) SUCCESS')) { throw "See $log" }
+} while (($Action -in @('Forest','Timber') -and (Select-String -LiteralPath $log -SimpleMatch 'FOREST: MORE')) -or ($Action -eq 'MontanaForest' -and (Select-String -LiteralPath $log -SimpleMatch '[MontanaForest] MORE')))
+if ($mforest) {
+    Select-String -LiteralPath $log -Pattern '\[MontanaForest\]'
+} elseif ($canyons) {
+    if (-not (Select-String -LiteralPath $log -Pattern '\[Canyons\] (APPLY|VERIFY) SUCCESS')) { throw "See $log" }
+    Select-String -LiteralPath $log -Pattern '\[Canyons\]'
+} elseif ($rivers) {
+    if (-not (Select-String -LiteralPath $log -Pattern '\[Rivers\] (APPLY|VERIFY) SUCCESS')) { throw "See $log" }
+} elseif ($falls) {
     if (-not (Select-String -LiteralPath $log -SimpleMatch 'FALLS SUCCESS')) { throw "See $log" }
 } elseif ($vistas) {
     if (-not (Select-String -LiteralPath $log -SimpleMatch 'VISTA SUCCESS')) { throw "See $log" }

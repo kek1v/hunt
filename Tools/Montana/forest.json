@@ -1,14 +1,30 @@
 {
   "seed": 54091,
   "trees": {
-    "spruce": "/Game/PN_interactiveSpruceForest/Meshes/full/low/spruce_full_01_low",
-    "fir": "/Game/PN_interactiveSpruceForest/Meshes/half/low/spruce_half_01_low",
+    "spruce": "/Game/Frostscape/Meshes/SM_Hemlock_D",
+    "fir": "/Game/Frostscape/Meshes/SM_Hemlock_C",
     "hemlock": "/Game/Frostscape/Meshes/SM_Hemlock_A",
     "broadleaf": "/Game/ArchVis/SampleScene/Tree/HillTree_02"
   },
   "meadow": [
-    ["/Game/Frostscape/Meshes/SM_Grass_A", 92, 1100, 4100, 0.94, 1.47],
-    ["/Game/Frostscape/Meshes/SM_Grass_B", 52, 750, 2700, 0.8, 1.38]
+    ["/Game/Frostscape/Meshes/SM_Grass_A", 195, 1850, 4200, 1.04, 1.62],
+    ["/Game/Frostscape/Meshes/SM_Grass_B", 175, 1250, 2800, 0.78, 1.35],
+    ["/Game/PN_GrassLibrary/Meshes/grassMesh/lowGrass_02_01_SM", 105, 1050, 2250, 0.70, 1.26],
+    ["/Game/PN_GrassLibrary/Meshes/grassMesh/lowGrass_04_01_SM", 80, 1400, 2900, 0.64, 1.20],
+    ["/Game/PN_FoliageCollection/Meshes/groundPlantMesh/ground_06_02", 38, 600, 1350, 0.80, 1.50],
+    ["/Game/MWLandscapeAutoMaterial/Meshes/Cover/SM_MWAM_StoneA", 20, 600, 1300, 0.20, 0.56]
+  ],
+  "forestfloor": [
+    ["/Game/Frostscape/Meshes/SM_Fern_B", 9, 1200, 2400, 0.46, 0.94],
+    ["/Game/PN_FoliageCollection/Meshes/groundPlantMesh/ground_05_02", 30, 800, 1600, 0.48, 0.92],
+    ["/Game/PN_FoliageCollection/Meshes/groundPlantMesh/ground_06_02", 120, 700, 1450, 0.74, 1.72],
+    ["/Game/MWLandscapeAutoMaterial/Meshes/Cover/SM_MWAM_StoneC", 48, 620, 1400, 0.26, 0.96],
+    ["/Game/Frostscape/Meshes/SM_Branch_B", 3, 950, 1950, 0.32, 0.65]
+  ],
+  "wildflowers": [
+    ["/Game/PN_FoliageCollection/Meshes/flowerMesh/flower_04_02", 31, 1150, 2350, 0.55, 0.95],
+    ["/Game/PN_FoliageCollection/Meshes/flowerMesh/flower_02_02", 20, 1150, 2100, 0.61, 1.08],
+    ["/Game/PN_FoliageCollection/Meshes/flowerMesh/flower_07_02", 49, 920, 1750, 0.74, 1.28]
   ],
   "understory": [
     ["/Game/Frostscape/Meshes/SM_Bush_A", 1.85, 9100, 14600, 0.51, 1.15],

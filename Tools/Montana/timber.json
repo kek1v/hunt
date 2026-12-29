@@ -1,0 +1,13 @@
+{
+  "seed": 759031,
+  "crown_fraction": 0.22,
+  "trees": {
+    "tall_crown": ["/Game/Environment/Montana/Timber/SM_BigHoleCrown_E", 106000],
+    "open_crown": ["/Game/Environment/Montana/Timber/SM_BigHoleCrown_F", 100000],
+    "snag": ["/Game/Environment/Montana/Timber/SM_BigHoleSnag_F", 53000],
+    "decayed": ["/Game/Environment/Montana/Timber/SM_BigHoleSnag_C", 44000],
+    "broken": ["/Game/Stump_Scanned/Meshes/Stump_7_mesh", 18000],
+    "splinter": ["/Game/Stump_Scanned/Meshes/Stump_4_mesh", 10500],
+    "hollow": ["/Game/Stump_Scanned/Meshes/Stump_8_mesh", 10500]
+  }
+}

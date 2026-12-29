@@ -90,11 +90,12 @@ def trees(actor,key,hashes,verify):
     stamp = list(map(str,actor.get_editor_property("tags")))
     parts = {str(c.get_editor_property("component_tags")[0]):c for c in actor.get_components_by_class(HISM)}
     order = [parts[k] for k in json.loads((HERE/"forest.json").read_text())["trees"]]
-    require(stamp[0]==hashes[int(verify)] and int(stamp[1])==sum(c.get_instance_count() for c in order),
+    require(stamp[0]==hashes[int(verify)] and int(stamp[1])==sum(c.get_instance_count() for c in parts.values()),
             "Changed woodland "+key)
     path = OUT/(key+".bin")
     require(digest(path)==hashes[1],"Invalid tree data "+key)
     if not verify:
+        require(len(parts)==len(order),"Apply vistas before timber")
         actor.modify()
         for c in order:
             c.modify()
@@ -102,7 +103,7 @@ def trees(actor,key,hashes,verify):
         kept = TOOLS.bake_forest_cell(path.as_posix(),order)
         require(kept>0 and kept==sum(c.get_instance_count() for c in order),key)
         props(actor,tags=[hashes[1],str(kept)])
-    return sum(c.get_instance_count() for c in order)
+    return sum(c.get_instance_count() for c in parts.values())
 
 
 def run():

@@ -63,9 +63,15 @@ def meadow_material(rebuild=False):
     alpha = atlas_sample("ORSSA",120,ue.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     rand = node(ue.MaterialExpressionPerInstanceRandom,-795,-180)
     fade = node(ue.MaterialExpressionPerInstanceFadeAmount,-795,365)
+    local = node(ue.MaterialExpressionLocalPosition,-795,-640,local_origin=ue.LocalPositionOrigin.INSTANCE)
     mp = ue.MaterialProperty
-    output(mp.MP_BASE_COLOR,"return Tint*lerp(float3(.68,.83,.65),float3(1.64,1.36,1.12),Seed);",
-           dict(Tint=(color,"RGB"),Seed=(rand,"")),-430)
+    # These clumps are 21-27 cm tall in instance space. Shade the lower
+    # blades independently of slope and the scale of each clump.
+    output(mp.MP_BASE_COLOR,"""
+float height = smoothstep(-1., 19., LocalPos.z);
+float3 blade = lerp(float3(.46,.68,.48), float3(1.12,1.05,.73), Seed);
+return Tint * blade * lerp(.29, 1.05, height);
+""", dict(Tint=(color,"RGB"),Seed=(rand,""),LocalPos=(local,"")),-430)
     output(mp.MP_OPACITY_MASK,"return Coverage*saturate(Fade*1.42+Seed*.44-.44);",
            dict(Coverage=(alpha,"A"),Fade=(fade,""),Seed=(rand,"")),70,True)
     # Upward-facing normals approximate light transmission through fine, two-sided blades.
@@ -84,11 +90,14 @@ def grass_type(name, rows):
     for path,density,start,end,lo,hi in rows:
         mesh = ue.load_asset(path)
         require(mesh,path)
-        overrides = [meadow_material()] if name=="Meadow" else summer_materials(mesh)
+        # Only these two meshes use the Frostscape grass atlas UVs.
+        overrides = ([meadow_material()] if path in ("/Game/Frostscape/Meshes/SM_Grass_A",
+                                                    "/Game/Frostscape/Meshes/SM_Grass_B")
+                     else summer_materials(mesh))
         varieties.append(props(ue.GrassVariety(),grass_mesh=mesh,override_materials=overrides,
             grass_density=ue.PerPlatformFloat(density),
             start_cull_distance=ue.PerPlatformInt(start),end_cull_distance=ue.PerPlatformInt(end),
-            cast_dynamic_shadow=False,cast_contact_shadow=False,align_to_surface=True,
+            cast_dynamic_shadow=False,cast_contact_shadow=name=="ForestFloor",align_to_surface=True,
             scale_x=ue.FloatInterval(lo,hi),receives_decals=False,instance_world_position_offset_disable_distance=2600))
     props(grass,grass_varieties=varieties)
     require(ASSETS.save_loaded_asset(grass),name)
