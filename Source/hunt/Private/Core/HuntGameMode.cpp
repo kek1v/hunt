@@ -4,11 +4,13 @@
 #include "Character/HuntCharacter.h"
 #include "Debug/HuntLogChannels.h"
 #include "Player/HuntPlayerController.h"
+#include "Weapons/HuntScopeHUD.h"
 
 AHuntGameMode::AHuntGameMode()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
+	HUDClass = AHuntScopeHUD::StaticClass();
 	PlayerControllerClass = AHuntPlayerController::StaticClass();
 	DefaultPawnClass = AHuntCharacter::StaticClass();
 }

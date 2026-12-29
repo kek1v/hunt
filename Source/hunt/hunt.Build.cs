@@ -30,6 +30,8 @@ public class hunt : ModuleRules
 				"SlateCore",
 				"EnhancedInput",
 				"MotionWarping",
+				"AnimationCore",
+				"RenderCore",
 				"Water",
 				"WaterAdvanced",
 				"Niagara",
@@ -39,7 +41,6 @@ public class hunt : ModuleRules
 
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.Add("RenderCore");
 			PrivateDependencyModuleNames.Add("PCG");
 			PrivateDependencyModuleNames.Add("Landscape");
 		}

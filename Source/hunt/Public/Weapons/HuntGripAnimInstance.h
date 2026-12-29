@@ -1,0 +1,28 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimInstance.h"
+#include "HuntGripAnimInstance.generated.h"
+
+/** Final arm pass shared by the retargeted body and the first-person pose. */
+UCLASS(Transient, Blueprintable)
+class HUNT_API UHuntGripAnimInstance : public UAnimInstance
+{
+	GENERATED_BODY()
+
+public:
+	virtual void NativeInitializeAnimation() override;
+	virtual void NativePostEvaluateAnimation() override;
+
+private:
+	struct FArm
+	{
+		int32 Shoulder = INDEX_NONE;
+		int32 Elbow = INDEX_NONE;
+		int32 Wrist = INDEX_NONE;
+		FQuat PalmBasis = FQuat::Identity;
+		TArray<int32> Descendants;
+		TMap<int32, FQuat> FingerRotations;
+	};
+	FArm Arms[2];
+};

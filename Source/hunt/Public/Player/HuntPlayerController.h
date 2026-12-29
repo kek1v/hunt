@@ -94,6 +94,9 @@ private:
 
 	void ApplyCameraPitchLimits();
 
+	void HandleAimStarted();
+	void HandleAimStopped();
+	void HandleCycleBolt();
 	void HandleMoveInput(const FInputActionValue& InInputActionValue);
 	void HandleLookInput(const FInputActionValue& InInputActionValue);
 	void HandleJumpStarted(const FInputActionValue& InInputActionValue);

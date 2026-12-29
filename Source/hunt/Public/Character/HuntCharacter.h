@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "HuntCharacter.generated.h"
 
+class UHuntWinchesterComponent;
 class UCameraComponent;
 class UCanvas;
 class FDebugDisplayInfo;
@@ -215,6 +216,8 @@ public:
 	UCameraComponent* GetActiveCameraComponent() const;
 
 	USpringArmComponent* GetThirdPersonSpringArm() const { return ThirdPersonSpringArm; }
+
+	UHuntWinchesterComponent* GetWinchester() const { return Winchester; }
 
 	USkeletalMeshComponent* GetFirstPersonMesh() const { return FirstPersonMesh; }
 
@@ -547,6 +550,9 @@ protected:
 	TObjectPtr<UMaterialParameterCollection> WaterRippleMPC;
 
 private:
+	UPROPERTY(VisibleAnywhere, Category="Hunt|Weapon")
+	TObjectPtr<UHuntWinchesterComponent> Winchester;
+
 	bool bIsQuietWalkActive = false;
 	bool bIsSprintRequested = false;
 	bool bIsJumpHeld = false;
