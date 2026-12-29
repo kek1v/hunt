@@ -102,14 +102,14 @@ return normalize(float3((big+mul(small,rot)*0.68+warp*0.32)*strength,1.0));
     require(ASSETS.save_loaded_asset(m),"Material save failed")
     return m
 
-def mesh(tile, report, mat):
+def mesh(tile, report, mat, folder=OUT):
     name = "SM_"+tile["name"]
     path = FOLDER+"/"+name
     if ASSETS.does_asset_exist(path):
         result = ue.load_asset(path)
         require(result.get_material(0)==mat, "Stale water tile")
         return result
-    data = (OUT/(tile["name"]+".bin")).read_bytes()
+    data = (folder/(tile["name"]+".bin")).read_bytes()
     boundary = tile["vertices"]*16
     ox,oy,_ = tile["origin"]
     step,n = report["step_cm"],report["n"]
@@ -160,7 +160,7 @@ def run():
     require(hashlib.sha256(source.read_bytes()).hexdigest()==report["field_hash"],"Invalid current grid")
     wp = ue.WorldPartitionBlueprintLibrary
     desc = wp.get_actor_descs()
-    wp.load_actors([d.guid for d in desc])
+    wp.load_actors([d.guid for d in desc if not str(d.label).startswith("Woodland_")])
     old = {a.get_actor_label():a for a in actors.get_all_level_actors()}
     verify = os.environ.get("HUNT_WATER_VERIFY")=="1"
     if verify:
@@ -210,4 +210,5 @@ def save_actors(expected):
     ue.log(f"[Rivers] SUCCESS saved {len(packages)} packages")
 
 
-run()
+if __name__ == "__main__":
+    run()

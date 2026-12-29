@@ -150,7 +150,7 @@ def run():
     stats = data["results"]
     require(digest(ROOT/"Water/field.bin")==stats["water_hash"],"Water changed")
     wp = ue.WorldPartitionBlueprintLibrary
-    wp.load_actors([d.guid for d in wp.get_actor_descs()])
+    wp.load_actors([d.guid for d in wp.get_actor_descs() if not str(d.label).startswith("Woodland_")])
     ls = ue.get_editor_subsystem(ue.LandscapeEditorSubsystem)
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     land = ls.get_landscapes()[0]
@@ -172,11 +172,13 @@ def run():
         ls.import_heightmap_from_file(land,LAYER,(OUT/"uplift.r16").as_posix(),False,False)
         layer.set_visible(True)
         land.force_layers_full_update()
-    require(export(LAYER,"stored")==digest(OUT/"uplift.r16"),"Layer height mismatch")
+    heights = ROOT/"Vistas" if "BigHole_Spring" in old else OUT
+    require(export(LAYER,"stored")==digest(heights/"uplift.r16"),"Layer height mismatch")
     if not verify:
         land.modify()
         land.set_editor_property("landscape_material",highland_material())
-    require(land.get_editor_property("landscape_material").get_name()=="M_BigHoleHighlands","Landscape material")
+    valid = ["M_BigHoleHighlands","M_BigHoleForest"] if verify else ["M_BigHoleHighlands"]
+    require(land.get_editor_property("landscape_material").get_name() in valid,"Landscape material")
     count = 0
     for key,groups in data["blocks"].items():
         label = "Outcrop_"+key
@@ -202,8 +204,9 @@ def run():
         require(len(packages)>=257+len(data["blocks"]),"Incomplete landscape save")
         require(io.save_packages(packages,True),"Save failed")
     else:
-        require(export("","reload")==digest(OUT/"merged.r16"),"Merged heights differ")
+        require(export("","reload")==digest(heights/"merged.r16"),"Merged heights differ")
     ue.log(f"[Relief] SUCCESS {count} instances, {len(data['blocks'])} groups")
 
 
-run()
+if __name__ == "__main__":
+    run()

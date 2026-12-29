@@ -5,6 +5,48 @@
 #include "Data/PCGPointArrayData.h"
 #include "Elements/PCGSelfPruning.h"
 #include "Misc/FileHelper.h"
+#include "EngineUtils.h"
+#include "LandscapeComponent.h"
+#include "LandscapeEditTypes.h"
+#include "LandscapeProxy.h"
+#include "LandscapeSubsystem.h"
+#include "WorldPartition/RuntimeHashSet/RuntimePartitionLHGrid.h"
+#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
+
+int32 UHuntForestEditorLibrary::CheckGrassMaps(UWorld* World, bool bBuild)
+{
+	if (!World || World->WorldType != EWorldType::Editor)
+	{
+		return INDEX_NONE;
+	}
+	if (bBuild)
+	{
+		World->GetSubsystem<ULandscapeSubsystem>()->BuildGrassMaps(UE::Landscape::EBuildFlags::WriteFinalLog);
+	}
+	int32 Meadow = 0, Understory = 0, Total = 0;
+	for (TActorIterator<ALandscapeProxy> It(World); It; ++It)
+	{
+		for (const ULandscapeComponent* Component : It->LandscapeComponents)
+		{
+			const auto& Data = *Component->GrassData;
+			if (Data.NumElements < 0)
+			{
+				return INDEX_NONE;
+			}
+			Meadow += Data.WeightOffsets.Contains(TEXT("Meadow"));
+			Understory += Data.WeightOffsets.Contains(TEXT("Understory"));
+			++Total;
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("FOREST: Grass maps %d meadow %d understory %d"), Total, Meadow, Understory);
+	return FMath::Min(Meadow, Understory);
+}
+
+UObject* UHuntForestEditorLibrary::AddForestGrid(UObject* RuntimeHash)
+{
+	auto* Hash = Cast<UWorldPartitionRuntimeHashSet>(RuntimeHash);
+	return Hash ? Hash->AddRuntimePartition(TEXT("Forest"), URuntimePartitionLHGrid::StaticClass()) : nullptr;
+}
 
 int32 UHuntForestEditorLibrary::BakeForestCell(const FString& Filename, const TArray<UHierarchicalInstancedStaticMeshComponent*>& Species)
 {

@@ -201,7 +201,7 @@ def execute():
         require(ed.get_editor_world().get_path_name().split(".")[0] == MAP, "Launch with target map")
         wp = ed.get_editor_world().get_world_settings().get_editor_property("world_partition")
         desc = ue.WorldPartitionBlueprintLibrary.get_actor_descs()
-        ue.WorldPartitionBlueprintLibrary.load_actors([d.guid for d in desc])
+        ue.WorldPartitionBlueprintLibrary.load_actors([d.guid for d in desc if not str(d.label).startswith("Woodland_")])
         land = ls.get_landscapes()[0]
     proxies = [a for a in actors.get_all_level_actors() if isinstance(a, ue.LandscapeStreamingProxy)]
     res = ls.get_landscape_resolution(land)

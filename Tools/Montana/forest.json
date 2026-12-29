@@ -1,0 +1,17 @@
+{
+  "seed": 54091,
+  "trees": {
+    "spruce": "/Game/PN_interactiveSpruceForest/Meshes/full/low/spruce_full_01_low",
+    "fir": "/Game/PN_interactiveSpruceForest/Meshes/half/low/spruce_half_01_low",
+    "hemlock": "/Game/Frostscape/Meshes/SM_Hemlock_A",
+    "broadleaf": "/Game/ArchVis/SampleScene/Tree/HillTree_02"
+  },
+  "meadow": [
+    ["/Game/Frostscape/Meshes/SM_Grass_A", 92, 1100, 4100, 0.94, 1.47],
+    ["/Game/Frostscape/Meshes/SM_Grass_B", 52, 750, 2700, 0.8, 1.38]
+  ],
+  "understory": [
+    ["/Game/Frostscape/Meshes/SM_Bush_A", 1.85, 9100, 14600, 0.51, 1.15],
+    ["/Game/Frostscape/Meshes/SM_Bush_D", 1.35, 7800, 12400, 0.48, 0.93]
+  ]
+}

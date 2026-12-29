@@ -41,6 +41,7 @@ public class hunt : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("RenderCore");
 			PrivateDependencyModuleNames.Add("PCG");
+			PrivateDependencyModuleNames.Add("Landscape");
 		}
 
 		bool bEnableHuntDebug = Target.Configuration != UnrealTargetConfiguration.Shipping;
