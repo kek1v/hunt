@@ -28,6 +28,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Winchester|Handling")
 	void SetAimHeld(bool bHeld) { bAimHeld = bHeld; }
 
+	UFUNCTION(BlueprintCallable, Category = "Winchester|Handling")
 	void CycleBolt();
 	void Fire();
 	int32 GetRounds() const { return Rounds; }
@@ -40,6 +41,8 @@ public:
 	const FHuntShotResult& GetLastResult() const { return LastResult; }
 	float GetZeroMetres() const { return Cartridge.ZeroMetres; }
 	float GetAimAlpha() const;
+	/** Effective 3P raised-shoulder aim alpha attenuated while the torso is still turning toward the camera. */
+	float GetThirdPersonAimPoseAlpha() const { return ThirdPersonAimPoseAlpha; }
 
 	UFUNCTION(BlueprintPure, Category = "Winchester|Handling")
 	bool IsAimHeld() const { return bAimHeld; }
@@ -115,11 +118,17 @@ private:
 	float GripWeight = 0.f;
 	float Sprint = 0.f;
 	float StepPhase = 0.f;
+	float SupportRoll = 0.f;
+	float ReadyWeight = 0.f;
 	FRotator LastView = FRotator::ZeroRotator;
 	FVector2D TurnLag = FVector2D::ZeroVector;
 	bool bViewInitialized = false;
 	float CycleTime = -1.f;
 	float Reach = 0.f;
 	float RecentFireTimer = 0.f;
+	float ThirdPersonAimPoseAlpha = 0.f;
+	float CalmWalkChestAlpha = 0.f;
+	bool bHasSmoothedChestZ = false;
+	double SmoothedChestZ = 0.0;
 	FTransform BoltMotion = FTransform::Identity;
 };
