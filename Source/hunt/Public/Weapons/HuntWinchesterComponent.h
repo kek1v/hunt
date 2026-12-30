@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "Weapons/HuntBallistics.h"
 #include "HuntWinchesterComponent.generated.h"
 
 class AHuntCharacter;
+class USoundBase;
 class UStaticMesh;
 class UStaticMeshComponent;
 struct FMinimalViewInfo;
@@ -24,6 +26,14 @@ public:
 	void ApplyZoom(FMinimalViewInfo& View) const;
 	void SetAimHeld(bool bHeld) { bAimHeld = bHeld; }
 	void CycleBolt();
+	void Fire();
+	int32 GetRounds() const { return Rounds; }
+	bool NeedsBolt() const { return bSpent; }
+	int32 GetShots() const { return ShotCount; }
+	int32 GetHits() const { return HitCount; }
+	int32 GetScore() const { return Score; }
+	const FHuntShotResult& GetLastResult() const { return LastResult; }
+	float GetZeroMetres() const { return Cartridge.ZeroMetres; }
 	float GetAimAlpha() const;
 	float GetGripWeight() const { return GripWeight; }
 	float GetLookScale() const;
@@ -32,6 +42,34 @@ public:
 	FTransform GetWristTarget(bool bRight) const;
 
 private:
+	void SimulateShots(float DeltaSeconds);
+	void ResolveShot(const FHuntFlight& Flight, const FHitResult& Hit);
+
+	UPROPERTY(EditDefaultsOnly, Category="Winchester|Ballistics")
+	FHuntCartridge Cartridge;
+
+	UPROPERTY(EditDefaultsOnly, Category="Winchester|Handling", meta=(ClampMin="1", ClampMax="20"))
+	int32 Capacity = 5;
+
+	UPROPERTY(EditDefaultsOnly, Category="Winchester|Audio")
+	TObjectPtr<USoundBase> ShotSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Winchester|Audio")
+	TObjectPtr<USoundBase> BoltSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Winchester|Audio")
+	TObjectPtr<USoundBase> DrySound;
+
+	TArray<FHuntFlight> Shots;
+	FHuntShotResult LastResult;
+	int32 ShotCount = 0;
+	int32 HitCount = 0;
+	int32 Score = 0;
+	int32 Rounds = 0;
+	bool bSpent = false;
+	float KickAge = 1.f;
+	float Kick = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Winchester|Handling", meta=(ClampMin="0.1", Units="s"))
 	float RaiseTime = 0.34f;
 
@@ -45,7 +83,7 @@ private:
 	FVector RightWrist = FVector(-31.5, 4.3, -1.5);
 
 	UPROPERTY(EditDefaultsOnly, Category="Winchester|Grip")
-	FVector LeftWrist = FVector(-6.5, -3.6, 0.2);
+	FVector LeftWrist = FVector(-8, -4, -2.8);
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMesh>> Meshes;

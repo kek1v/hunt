@@ -54,6 +54,9 @@ public:
 	TObjectPtr<const UInputAction> AimAction;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<const UInputAction> FireAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<const UInputAction> CycleBoltAction;
 
 #if WITH_EDITOR

@@ -2,10 +2,13 @@
 
 #include "Character/HuntCharacter.h"
 #include "Engine/Canvas.h"
+#include "Engine/World.h"
+#include "Engine/Engine.h"
 #include "CanvasItem.h"
 #include "GlobalRenderResources.h"
 #include "GameFramework/PlayerController.h"
 #include "Weapons/HuntWinchesterComponent.h"
+#include "Weapons/HuntRangeTarget.h"
 
 void AHuntScopeHUD::BuildMask(const FVector2D& Center, double Radius)
 {
@@ -47,10 +50,19 @@ void AHuntScopeHUD::DrawHUD()
 		return;
 	}
 
+	const UHuntWinchesterComponent* Rifle = Hunter->GetWinchester();
+	DrawOptic(*Hunter, *Rifle);
+	if (GetWorld()->GetMapName().EndsWith(TEXT("L_WinchesterRange")))
+	{
+		DrawRangePanel(*Rifle);
+	}
+}
+
+void AHuntScopeHUD::DrawOptic(const AHuntCharacter& Hunter, const UHuntWinchesterComponent& Weapon)
+{
 	const FVector2D Center(Canvas->SizeX * 0.5, Canvas->SizeY * 0.5);
-	const UHuntWinchesterComponent* Weapon = Hunter->GetWinchester();
-	const float Aim = Weapon->GetAimAlpha();
-	if (Hunter->IsThirdPersonEnabled())
+	const float Aim = Weapon.GetAimAlpha();
+	if (Hunter.IsThirdPersonEnabled())
 	{
 		const float Alpha = FMath::SmoothStep(0.65f, 1.f, Aim);
 		if (Alpha > 0)
@@ -65,7 +77,7 @@ void AHuntScopeHUD::DrawHUD()
 	{
 		DrawRect(FLinearColor(0, 0, 0, Shade), 0, 0, Canvas->SizeX, Canvas->SizeY);
 	}
-	if (!Weapon->IsThroughScope())
+	if (!Weapon.IsThroughScope())
 	{
 		return;
 	}
@@ -93,4 +105,61 @@ void AHuntScopeHUD::DrawHUD()
 	DrawRect(Ink, X - R, Y - Width * 2, R * 0.78f, Width * 5);
 	DrawRect(Ink, X + R * 0.22f, Y - Width * 2, R * 0.78f, Width * 5);
 	DrawRect(Ink, X - Width * 2, Y + R * 0.22f, Width * 5, R * 0.78f);
+}
+
+void AHuntScopeHUD::DrawRangePanel(const UHuntWinchesterComponent& Rifle)
+{
+	const float Scale = FMath::Clamp(FMath::Min(Canvas->SizeX / 1350.f, Canvas->SizeY / 800.f), .7f, 2.f);
+	const float X = 22 * Scale;
+	const float Y = Canvas->SizeY - 144 * Scale;
+	const FLinearColor Paper(.90f,.93f,.91f);
+	const FLinearColor Brass(1.f,.59f,.2f);
+	const FLinearColor Mint(.26f,.93f,.72f);
+	const FLinearColor Back(.009f,.016f,.02f,.89f);
+	const auto Line = [&](float Row, const FString& Value, FLinearColor Color)
+	{
+		DrawText(Value, Color, X + 15 * Scale, Y + Row * Scale, GEngine->GetMediumFont(), Scale);
+	};
+	DrawRect(Back, X, Y, 300 * Scale, 123 * Scale);
+	DrawRect(Brass, X, Y, 3 * Scale, 123 * Scale);
+	Line(9, FString::Printf(TEXT("W70    /    ZERO  %.0f m    /    %d  RDS"), Rifle.GetZeroMetres(), Rifle.GetRounds()), Brass);
+	const TCHAR* State = Rifle.IsCycling() ? TEXT("CYCLING") : !Rifle.NeedsBolt()
+		? TEXT("LMB  FIRE     RMB  AIM") : Rifle.GetRounds() ? TEXT("R  CYCLE BOLT") : TEXT("R  REFILL + CYCLE");
+	Line(31, State, Paper);
+	Line(53, FString::Printf(TEXT("HITS  %d / %d       SCORE  %d"), Rifle.GetHits(), Rifle.GetShots(), Rifle.GetScore()), Paper);
+	const FHuntShotResult& Last = Rifle.GetLastResult();
+	if (Last.Flight.Shot == 0 || Last.Flight.Shot < Rifle.GetShots())
+	{
+		Line(81, Rifle.GetShots() ? TEXT("IN FLIGHT") : TEXT("50   /   100   /   200   /   300 m"), Mint);
+		return;
+	}
+	Line(76, FString::Printf(TEXT("%.1f m   %.0f ms   %.0f m/s   %.0f J"), Last.Flight.Metres,
+		Last.Flight.Seconds * 1000., Last.Flight.VelocityMps.Size(), Last.EnergyJoules), Paper);
+	if (Last.Score > 0)
+	{
+		// Show the last offset even when the distant steel plate occupies only a few pixels.
+		const float CX = X + 361 * Scale;
+		const float CY = Y + 61.5f * Scale;
+		const float Radius = 47 * Scale;
+		DrawRect(Back, X + 300 * Scale, Y, 122 * Scale, 123 * Scale);
+		for (int32 I = 1; I <= 5; I += 2)
+		{
+			const float R = Radius * I / 5.f;
+			FVector2D Prev(CX + R, CY);
+			for (int32 J = 1; J <= 40; ++J)
+			{
+				const float Theta = J * UE_TWO_PI / 40;
+				const FVector2D Next(CX + R * FMath::Cos(Theta), CY + R * FMath::Sin(Theta));
+				DrawLine(Prev.X, Prev.Y, Next.X, Next.Y, I == 1 ? Brass : FLinearColor(.36f,.42f,.42f), Scale);
+				Prev = Next;
+			}
+		}
+		const FVector2D Offset = Last.OffsetCm * (Radius / AHuntRangeTarget::RadiusCm);
+		DrawRect(Mint, CX + Offset.X - 3 * Scale, CY - Offset.Y - 3 * Scale, 6 * Scale, 6 * Scale);
+		Line(98, FString::Printf(TEXT("+%d     X %+.1f    Z %+.1f cm"), Last.Score, Last.OffsetCm.X, Last.OffsetCm.Y), Mint);
+	}
+	else
+	{
+		Line(98, Last.bImpact ? TEXT("OFF TARGET") : TEXT("OUT OF RANGE"), Brass);
+	}
 }

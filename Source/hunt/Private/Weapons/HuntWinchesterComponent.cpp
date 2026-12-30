@@ -5,6 +5,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Debug/HuntLogChannels.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Weapons/HuntRangeTarget.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -25,6 +30,12 @@ namespace
 UHuntWinchesterComponent::UHuntWinchesterComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Shot(TEXT("/Game/WeaponsAndGear/Winchester70/Audio/S_W70_Shot.S_W70_Shot"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Action(TEXT("/Game/WeaponsAndGear/Winchester70/Audio/S_W70_Bolt.S_W70_Bolt"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Empty(TEXT("/Game/WeaponsAndGear/Winchester70/Audio/S_W70_Dry.S_W70_Dry"));
+	ShotSound = Shot.Object;
+	BoltSound = Action.Object;
+	DrySound = Empty.Object;
 	static const TCHAR* Names[] = {
 		TEXT("Winchester_M70_WinchesterM70Material_0"),
 		TEXT("Winchester_M70_Scope_ScopeMaterial_0"),
@@ -45,6 +56,12 @@ UHuntWinchesterComponent::UHuntWinchesterComponent()
 void UHuntWinchesterComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	Rounds = Capacity;
+	if (!Cartridge.IsValid() || Capacity < 1 || Capacity > 20)
+	{
+		UE_LOG(LogHuntPlayer, Error, TEXT("Invalid Winchester ammunition settings"));
+		return;
+	}
 	if (Meshes.Num() != Count || Meshes.Contains(nullptr))
 	{
 		UE_LOG(LogHuntPlayer, Error, TEXT("Winchester Model 70 is missing mesh assets"));
@@ -82,6 +99,7 @@ float UHuntWinchesterComponent::GetLookScale() const
 
 void UHuntWinchesterComponent::ApplyZoom(FMinimalViewInfo& View) const
 {
+	View.Rotation.Pitch += Kick * 1.65f;
 	View.FOV = FMath::Lerp(View.FOV, bThirdPerson ? 54.f : ScopeFOV, GetAimAlpha());
 }
 
@@ -100,6 +118,10 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 		return;
 	}
 
+	if (!Shots.IsEmpty()) SimulateShots(DeltaSeconds);
+	KickAge = FMath::Min(1.f, KickAge + DeltaSeconds);
+	Kick = Window(KickAge, 0.f, .046f, .052f, .36f);
+
 	const bool bUnavailable = Hunter.IsClimbing() || Hunter.GetWaterState() == EHuntWaterState::Swimming
 		|| !Hunter.IsPlayerControlled();
 	const bool bRunning = Hunter.IsSprinting();
@@ -110,9 +132,19 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 
 	if (IsCycling())
 	{
+		const float PreviousTime = CycleTime;
 		CycleTime += DeltaSeconds / CycleDuration;
+		if (!bUnavailable && PreviousTime < .18f && CycleTime >= .18f)
+		{
+			UGameplayStatics::PlaySound2D(this, BoltSound, .55f, 1.24f / CycleDuration);
+		}
 		if (CycleTime >= 1.f || bUnavailable)
 		{
+			if (!bUnavailable)
+			{
+				if (Rounds == 0) Rounds = Capacity;
+				bSpent = false;
+			}
 			CycleTime = -1.f;
 		}
 	}
@@ -138,8 +170,9 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	const float Bob = 0.28f * FMath::Sin(BreathPhase) + 0.45f * Speed * FMath::Sin(2.f * StepPhase);
 	const float Sway = 0.6f * Speed * FMath::Sin(StepPhase);
 	const FVector Ready(35 + 1.5 * Reach, 11 + Sway - 4 * Sprint, -18 + Bob - 5 * Sprint);
-	const FVector Offset = FMath::Lerp(Ready, FVector(33, 0, -10.58), Aim) - FVector(0, 0, Lower * 24);
-	const FRotator Carry((-8 - 14 * Sprint + Bob) * Free - 32 * Lower,
+	const FVector Offset = FMath::Lerp(Ready, FVector(33, 0, -10.58), Aim)
+		+ FVector(-3.8 * Kick, 0, 1.2 * Kick - Lower * 24);
+	const FRotator Carry(4.2 * Kick + (-8 - 14 * Sprint + Bob) * Free - 32 * Lower,
 		(-9 - 20 * Sprint + Sway) * Free, -6 * Free - 8 * Reach);
 	FRotator View = Hunter.GetBaseAimRotation();
 	View.Pitch = FRotator::NormalizeAxis(View.Pitch);
@@ -178,4 +211,105 @@ FTransform UHuntWinchesterComponent::GetWristTarget(bool bRight) const
 	FVector Wrist = FMath::Lerp(RightWrist, Handle + FVector(-6.5, 3.7, -1.2), Reach);
 	Wrist.Y += 3.5 * FMath::Sin(UE_PI * Reach);
 	return FTransform(FRotator(12, -8 - 12 * Reach, 6), Wrist);
+}
+
+void UHuntWinchesterComponent::Fire()
+{
+	const AHuntCharacter* Hunter = Cast<AHuntCharacter>(GetOwner());
+	const APlayerController* Player = Hunter ? Cast<APlayerController>(Hunter->GetController()) : nullptr;
+	if (!Player || !bCanHandle || GripWeight < 1.f || IsCycling() || Hunter->IsSprinting()
+		|| Hunter->IsClimbing() || Hunter->GetCharacterMovement()->IsFalling()
+		|| Hunter->GetWaterState() == EHuntWaterState::Swimming)
+	{
+		return;
+	}
+	if (bSpent || Rounds <= 0)
+	{
+		UGameplayStatics::PlaySound2D(this, DrySound, .35f);
+		return;
+	}
+
+	FVector Camera;
+	FRotator Sight;
+	Player->GetPlayerViewPoint(Camera, Sight);
+	// The imported bore runs 6.3 cm above the local mesh pivot.
+	const double TipX = -Meshes[Stock]->GetBoundingBox().Min.Y;
+	const FVector Muzzle = GetComponentTransform().TransformPosition(FVector(TipX, 0, 6.3));
+	FVector ToZero = Camera + Sight.Vector() * (100. * Cartridge.ZeroMetres) - Muzzle;
+	// Compensate only at the configured sight zero, never at the actual target range.
+	const double Time = ToZero.Size() * .01 / Cartridge.SpeedMps;
+	ToZero.Z -= .5 * GetWorld()->GetGravityZ() * Time * Time;
+
+	FHuntFlight Flight;
+	Flight.Shot = ++ShotCount;
+	Flight.PositionCm = Muzzle;
+	Flight.VelocityMps = ToZero.GetSafeNormal() * Cartridge.SpeedMps;
+	bSpent = true;
+	--Rounds;
+	KickAge = 0.f;
+	UGameplayStatics::PlaySoundAtLocation(this, ShotSound, Muzzle, .86f, FMath::FRandRange(.97f, 1.03f));
+
+	// Prevent shooting through cover when the cosmetic barrel clips through it.
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(HuntBore), true, Hunter);
+	FHitResult Block;
+	if (GetWorld()->LineTraceSingleByChannel(Block, Hunter->GetPawnViewLocation(), Muzzle, ECC_Visibility, Query))
+	{
+		Flight.PositionCm = Block.ImpactPoint;
+		ResolveShot(Flight, Block);
+		return;
+	}
+	Shots.Add(Flight);
+}
+
+void UHuntWinchesterComponent::SimulateShots(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	const double Gravity = World->GetGravityZ() * .01;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(HuntBullet), true, GetOwner());
+	Query.bReturnPhysicalMaterial = true;
+	for (int32 I = Shots.Num() - 1; I >= 0; --I)
+	{
+		FHuntFlight& Flight = Shots[I];
+		double Remaining = FMath::Min(double(DeltaSeconds), Cartridge.LifetimeSeconds - Flight.Seconds);
+		FHitResult Hit;
+		while (Remaining > 0)
+		{
+			const double Step = FMath::Min(1. / 120., Remaining);
+			const FHuntFlight Previous = Flight;
+			Flight.Advance(Step, Gravity, Cartridge.DragPerMetre);
+			if (World->LineTraceSingleByChannel(Hit, Previous.PositionCm, Flight.PositionCm, ECC_Visibility, Query))
+			{
+				Flight = Previous;
+				Flight.Advance(Step * Hit.Time, Gravity, Cartridge.DragPerMetre);
+				Flight.PositionCm = Hit.ImpactPoint;
+				break;
+			}
+			Remaining -= Step;
+		}
+		if (Hit.bBlockingHit || Flight.Seconds >= Cartridge.LifetimeSeconds - UE_SMALL_NUMBER)
+		{
+			ResolveShot(Flight, Hit);
+			Shots.RemoveAtSwap(I);
+		}
+	}
+}
+
+void UHuntWinchesterComponent::ResolveShot(const FHuntFlight& Flight, const FHitResult& Hit)
+{
+	FHuntShotResult Result;
+	Result.Flight = Flight;
+	Result.EnergyJoules = .0005 * Cartridge.MassGrams * Flight.VelocityMps.SizeSquared();
+	Result.bImpact = Hit.bBlockingHit;
+	if (AHuntRangeTarget* Target = Cast<AHuntRangeTarget>(Hit.GetActor()))
+	{
+		Target->RegisterImpact(Result, GetOwner()->GetActorLocation());
+		++HitCount;
+		Score += Result.Score;
+	}
+	if (Flight.Shot > LastResult.Flight.Shot)
+	{
+		LastResult = Result;
+	}
+	UE_LOG(LogHuntPlayer, Log, TEXT("Shot %d: %s | %.2f m %.3f s %.1f m/s | score %d"),
+		Flight.Shot, *GetNameSafe(Hit.GetActor()), Flight.Metres, Flight.Seconds, Flight.VelocityMps.Size(), Result.Score);
 }

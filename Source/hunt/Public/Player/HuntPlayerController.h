@@ -96,6 +96,7 @@ private:
 
 	void HandleAimStarted();
 	void HandleAimStopped();
+	void HandleFire();
 	void HandleCycleBolt();
 	void HandleMoveInput(const FInputActionValue& InInputActionValue);
 	void HandleLookInput(const FInputActionValue& InInputActionValue);

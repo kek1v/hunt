@@ -153,6 +153,10 @@ void AHuntPlayerController::SetupInputComponent()
 		EnhancedInputComp->BindAction(InputConfig->AimAction, ETriggerEvent::Completed, this, &ThisClass::HandleAimStopped);
 		EnhancedInputComp->BindAction(InputConfig->AimAction, ETriggerEvent::Canceled, this, &ThisClass::HandleAimStopped);
 	}
+	if (InputConfig->FireAction)
+	{
+		EnhancedInputComp->BindAction(InputConfig->FireAction, ETriggerEvent::Started, this, &ThisClass::HandleFire);
+	}
 	if (InputConfig->CycleBoltAction)
 	{
 		EnhancedInputComp->BindAction(InputConfig->CycleBoltAction, ETriggerEvent::Started, this, &ThisClass::HandleCycleBolt);
@@ -289,6 +293,17 @@ void AHuntPlayerController::HandleAimStopped()
 	if (AHuntCharacter* Hunter = ResolveControlledHuntCharacter())
 	{
 		Hunter->GetWinchester()->SetAimHeld(false);
+	}
+}
+
+void AHuntPlayerController::HandleFire()
+{
+	if (!GraphicsMenu.IsValid())
+	{
+		if (AHuntCharacter* Hunter = ResolveControlledHuntCharacter())
+		{
+			Hunter->GetWinchester()->Fire();
+		}
 	}
 }
 
