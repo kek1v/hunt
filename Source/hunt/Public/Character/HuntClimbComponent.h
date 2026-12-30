@@ -111,6 +111,9 @@ public:
 	/** Returns true once the climb montage enters its early blend-out window so move input can exit smoothly. */
 	bool IsInEarlyExitWindow() const;
 
+	/** Notifies the climb component when jump input is held/released so tick only runs while needed. */
+	void NotifyJumpInputChanged(bool bInJumpHeld);
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -213,12 +216,14 @@ private:
 	void TriggerSmoothClimbBlendOut(UAnimInstance* InAnimInstance, UAnimMontage* InMontage, float InBlendOutDuration);
 	void HandleMontageBlendingOut(UAnimMontage* InMontage, bool bInInterrupted);
 	void HandleMontageEnded(UAnimMontage* InMontage, bool bInInterrupted);
+	void UpdateTickEnabled();
 
 	TWeakObjectPtr<AHuntCharacter> CachedCharacter;
 	TWeakObjectPtr<UAnimMontage> ActiveMontage;
 	bool bIsClimbing = false;
 	bool bClimbBlendOutTriggered = false;
 	bool bIsBlendingPostClimbYaw = false;
+	bool bJumpHeldForAirCatch = false;
 	float PostClimbYawBlendElapsed = 0.0f;
 	EHuntClimbType ActiveClimbType = EHuntClimbType::None;
 	float ActiveClimbElapsed = 0.0f;

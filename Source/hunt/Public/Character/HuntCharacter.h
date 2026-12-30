@@ -15,6 +15,7 @@ class UHuntFootPlacementComponent;
 class UHuntInteractionComponent;
 class UHuntStaminaComponent;
 class UMaterialParameterCollection;
+class UMaterialParameterCollectionInstance;
 class UMotionWarpingComponent;
 class UPrimitiveComponent;
 class USkeletalMeshComponent;
@@ -271,6 +272,7 @@ protected:
 	void HandleCapsuleHit(UPrimitiveComponent* InHitComponent, AActor* InOtherActor, UPrimitiveComponent* InOtherComp, FVector InNormalImpulse, const FHitResult& InHit);
 
 	void ApplyMovementDefaultsImmediate();
+	bool IsMovingForRotationMode() const;
 	void UpdateRotationMode();
 	void UpdateWaterInteraction(float InDeltaSeconds);
 	void UpdateUnderwaterPostProcess(float InDeltaSeconds);
@@ -606,6 +608,9 @@ private:
 	float CurrentCameraInertiaRoll = 0.0f;
 	float CurrentCameraInertiaPitch = 0.0f;
 	float UnderwaterPostProcessWeight = 0.0f;
+	TWeakObjectPtr<UMaterialParameterCollectionInstance> CachedWaterRippleMPCInst;
+	bool bWaterRippleMPCActive = true;
 	bool bIsThirdPerson = false;
+	bool bIsTurningInPlace3P = false;
 	float CurrentThirdPersonBaseZ = 68.0f;
 };

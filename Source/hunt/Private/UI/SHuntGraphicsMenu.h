@@ -24,8 +24,12 @@ private:
 
 	FSimpleDelegate OnClose;
 	Scalability::FQualityLevels PendingQuality;
+	int32 PendingGrassDistance = 3;
 	int32 PendingLimit = 0;
 	int32 PendingVSync = 0;
+	float PendingMouseSensitivity = 1.0f;
+	float PendingAimMouseSensitivity = 1.0f;
 	bool bMaxFPS = false;
 	FButtonStyle ButtonStyle;
+	FSliderStyle SliderStyle;
 };

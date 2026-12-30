@@ -30,18 +30,6 @@ namespace HuntFoliageMPCNames
 		TEXT("Bending Strength_3"), TEXT("Bending Strength_4"), TEXT("Bending Strength_5")
 	};
 	static const FName LegacyPlayerLocation(TEXT("PlayerLocation"));
-	static TWeakObjectPtr<UMaterialParameterCollection> CachedSpruceBendingMPC;
-
-	static UMaterialParameterCollection* GetSpruceBendingMPC()
-	{
-		if (!CachedSpruceBendingMPC.IsValid())
-		{
-			CachedSpruceBendingMPC = LoadObject<UMaterialParameterCollection>(
-				nullptr,
-				TEXT("/Game/PN_interactiveSpruceForest/Materials/MaterialFunctions/PN_BendingParameters.PN_BendingParameters"));
-		}
-		return CachedSpruceBendingMPC.Get();
-	}
 }
 
 bool UHuntFoliageInteractionSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -64,7 +52,10 @@ void UHuntFoliageInteractionSubsystem::Initialize(FSubsystemCollectionBase& Coll
 void UHuntFoliageInteractionSubsystem::Deinitialize()
 {
 	RegisteredBenders.Reset();
-	HuntFoliageMPCNames::CachedSpruceBendingMPC.Reset();
+	BendingMPCInst.Reset();
+	FrostscapeMPCInst.Reset();
+	SpruceMPCInst.Reset();
+	LegacyMPCInst.Reset();
 	Super::Deinitialize();
 }
 
@@ -93,10 +84,32 @@ void UHuntFoliageInteractionSubsystem::EnsureMPCsLoaded()
 	FrostscapeBendingMPC = LoadObject<UMaterialParameterCollection>(
 		nullptr,
 		TEXT("/Game/Frostscape/WorldSettings/MPC_Season.MPC_Season"));
+	SpruceBendingMPC = LoadObject<UMaterialParameterCollection>(
+		nullptr,
+		TEXT("/Game/PN_interactiveSpruceForest/Materials/MaterialFunctions/PN_BendingParameters.PN_BendingParameters"));
 	LegacyFoliageMPC = LoadObject<UMaterialParameterCollection>(
 		nullptr,
 		TEXT("/Game/Environment/Materials/MPC_HuntFoliage.MPC_HuntFoliage"));
-	HuntFoliageMPCNames::GetSpruceBendingMPC();
+}
+
+void UHuntFoliageInteractionSubsystem::RefreshMPCInstances(UWorld& World)
+{
+	if (BendingMPC && !BendingMPCInst.IsValid())
+	{
+		BendingMPCInst = World.GetParameterCollectionInstance(BendingMPC);
+	}
+	if (FrostscapeBendingMPC && !FrostscapeMPCInst.IsValid())
+	{
+		FrostscapeMPCInst = World.GetParameterCollectionInstance(FrostscapeBendingMPC);
+	}
+	if (SpruceBendingMPC && !SpruceMPCInst.IsValid())
+	{
+		SpruceMPCInst = World.GetParameterCollectionInstance(SpruceBendingMPC);
+	}
+	if (LegacyFoliageMPC && !LegacyMPCInst.IsValid())
+	{
+		LegacyMPCInst = World.GetParameterCollectionInstance(LegacyFoliageMPC);
+	}
 }
 
 void UHuntFoliageInteractionSubsystem::RegisterBender(
@@ -168,29 +181,32 @@ void UHuntFoliageInteractionSubsystem::SetBenderMinActiveSpeed(AActor* InActor, 
 
 void UHuntFoliageInteractionSubsystem::WriteEmptySlot(int32 SlotIndex)
 {
-	UWorld* World = GetWorld();
-	if (!World)
+	FSlotCache& Cache = SlotCache[SlotIndex];
+	if (!Cache.bActive)
 	{
 		return;
 	}
 
-	auto ZeroMPC = [World, SlotIndex](UMaterialParameterCollection* MPC)
+	Cache.bActive = false;
+	Cache.bHasWritten = false;
+	Cache.Speed = 0.0f;
+	Cache.Width = 0.0f;
+	Cache.Strength = 0.0f;
+
+	auto ZeroMPC = [SlotIndex](UMaterialParameterCollectionInstance* MPCInst)
 	{
-		if (!MPC)
+		if (!MPCInst)
 		{
 			return;
 		}
-		if (UMaterialParameterCollectionInstance* MPCInst = World->GetParameterCollectionInstance(MPC))
-		{
-			MPCInst->SetScalarParameterValue(HuntFoliageMPCNames::CharacterSpeed[SlotIndex], 0.0f);
-			MPCInst->SetScalarParameterValue(HuntFoliageMPCNames::CharacterWidth[SlotIndex], 0.0f);
-			MPCInst->SetScalarParameterValue(HuntFoliageMPCNames::BendingStrength[SlotIndex], 0.0f);
-		}
+		MPCInst->SetScalarParameterValue(HuntFoliageMPCNames::CharacterSpeed[SlotIndex], 0.0f);
+		MPCInst->SetScalarParameterValue(HuntFoliageMPCNames::CharacterWidth[SlotIndex], 0.0f);
+		MPCInst->SetScalarParameterValue(HuntFoliageMPCNames::BendingStrength[SlotIndex], 0.0f);
 	};
 
-	ZeroMPC(BendingMPC);
-	ZeroMPC(FrostscapeBendingMPC);
-	ZeroMPC(HuntFoliageMPCNames::GetSpruceBendingMPC());
+	ZeroMPC(BendingMPCInst.Get());
+	ZeroMPC(FrostscapeMPCInst.Get());
+	ZeroMPC(SpruceMPCInst.Get());
 }
 
 void UHuntFoliageInteractionSubsystem::Tick(float DeltaTime)
@@ -202,46 +218,56 @@ void UHuntFoliageInteractionSubsystem::Tick(float DeltaTime)
 	}
 
 	EnsureMPCsLoaded();
+	RefreshMPCInstances(*World);
 
-	// Prune stale actor references
-	RegisteredBenders.RemoveAll([](const FBenderEntry& Entry)
+	// Prune stale actor references without allocating.
+	for (int32 i = RegisteredBenders.Num() - 1; i >= 0; --i)
 	{
-		return !Entry.Actor.IsValid();
-	});
-
-	// Determine slot-0 anchor (highest priority actor, typically the player)
-	FVector AnchorLocation = FVector::ZeroVector;
-	int32 BestPriority = TNumericLimits<int32>::Lowest();
-	for (const FBenderEntry& Entry : RegisteredBenders)
-	{
-		if (Entry.Priority > BestPriority && Entry.Actor.IsValid())
+		if (!RegisteredBenders[i].Actor.IsValid())
 		{
-			BestPriority = Entry.Priority;
-			AnchorLocation = Entry.Actor->GetActorLocation();
+			RegisteredBenders.RemoveAtSwap(i, EAllowShrinking::No);
 		}
 	}
 
-	// Sort by priority descending, then proximity to anchor ascending
-	RegisteredBenders.Sort([&AnchorLocation](const FBenderEntry& A, const FBenderEntry& B)
+	const int32 BenderCount = RegisteredBenders.Num();
+	if (BenderCount > 1)
 	{
-		if (A.Priority != B.Priority)
+		// Determine slot-0 anchor (highest priority actor, typically the player)
+		FVector AnchorLocation = FVector::ZeroVector;
+		int32 BestPriority = TNumericLimits<int32>::Lowest();
+		for (const FBenderEntry& Entry : RegisteredBenders)
 		{
-			return A.Priority > B.Priority;
+			if (Entry.Priority > BestPriority)
+			{
+				BestPriority = Entry.Priority;
+				AnchorLocation = Entry.Actor->GetActorLocation();
+			}
 		}
 
-		const float DistSqA = A.Actor.IsValid() ? FVector::DistSquared2D(A.Actor->GetActorLocation(), AnchorLocation) : TNumericLimits<float>::Max();
-		const float DistSqB = B.Actor.IsValid() ? FVector::DistSquared2D(B.Actor->GetActorLocation(), AnchorLocation) : TNumericLimits<float>::Max();
-		return DistSqA < DistSqB;
-	});
+		// Sort by priority descending, then proximity to anchor ascending
+		RegisteredBenders.Sort([&AnchorLocation](const FBenderEntry& A, const FBenderEntry& B)
+		{
+			if (A.Priority != B.Priority)
+			{
+				return A.Priority > B.Priority;
+			}
 
-	UMaterialParameterCollectionInstance* BendingInst = BendingMPC ? World->GetParameterCollectionInstance(BendingMPC) : nullptr;
-	UMaterialParameterCollectionInstance* FrostscapeInst = FrostscapeBendingMPC ? World->GetParameterCollectionInstance(FrostscapeBendingMPC) : nullptr;
-	UMaterialParameterCollection* SpruceMPC = HuntFoliageMPCNames::GetSpruceBendingMPC();
-	UMaterialParameterCollectionInstance* SpruceInst = SpruceMPC ? World->GetParameterCollectionInstance(SpruceMPC) : nullptr;
-	UMaterialParameterCollectionInstance* LegacyInst = LegacyFoliageMPC ? World->GetParameterCollectionInstance(LegacyFoliageMPC) : nullptr;
+			const double DistSqA = FVector::DistSquared2D(A.Actor->GetActorLocation(), AnchorLocation);
+			const double DistSqB = FVector::DistSquared2D(B.Actor->GetActorLocation(), AnchorLocation);
+			return DistSqA < DistSqB;
+		});
+	}
+
+	UMaterialParameterCollectionInstance* BendingInst = BendingMPCInst.Get();
+	UMaterialParameterCollectionInstance* FrostscapeInst = FrostscapeMPCInst.Get();
+	UMaterialParameterCollectionInstance* SpruceInst = SpruceMPCInst.Get();
+	UMaterialParameterCollectionInstance* LegacyInst = LegacyMPCInst.Get();
 
 	const float SafeDelta = FMath::Max(DeltaTime, KINDA_SMALL_NUMBER);
-	const int32 ActiveCount = FMath::Min(RegisteredBenders.Num(), MaxBenders);
+	const int32 ActiveCount = FMath::Min(BenderCount, MaxBenders);
+
+	constexpr double PosChangeThresholdSq = 0.0625; // 0.25 cm
+	constexpr float ScalarChangeThreshold = 0.002f;
 
 	for (int32 Index = 0; Index < MaxBenders; ++Index)
 	{
@@ -267,37 +293,72 @@ void UHuntFoliageInteractionSubsystem::Tick(float DeltaTime)
 			Entry.bInitialized = true;
 		}
 
-		const float ActorVel2D = Actor->GetVelocity().Size2D();
-		const float DerivedSpeed2D = FVector::Dist2D(CurrentLocation, Entry.LastLocation) / SafeDelta;
+		const float ActorVel2D = static_cast<float>(Actor->GetVelocity().Size2D());
+		const float DerivedSpeed2D = static_cast<float>(FVector::Dist2D(CurrentLocation, Entry.LastLocation)) / SafeDelta;
 		const float Speed2D = FMath::Max(ActorVel2D, DerivedSpeed2D);
 		const float NormalizedSpeed = FMath::Clamp(FMath::Max(Speed2D / 600.0f, Entry.MinActiveSpeedNorm), 0.0f, 1.0f);
 
 		Entry.TrailLocation = FMath::VInterpTo(Entry.TrailLocation, CurrentLocation, DeltaTime, 2.8f);
 		Entry.LastLocation = CurrentLocation;
 
-		auto WriteSlot = [Index, &CurrentLocation, &Entry, NormalizedSpeed](UMaterialParameterCollectionInstance* Inst)
+		FSlotCache& Cache = SlotCache[Index];
+		const bool bPosChanged = !Cache.bHasWritten || FVector::DistSquared(CurrentLocation, Cache.PlayerPos) > PosChangeThresholdSq;
+		const bool bTrailChanged = !Cache.bHasWritten || FVector::DistSquared(Entry.TrailLocation, Cache.TrailPos) > PosChangeThresholdSq;
+		const bool bSpeedChanged = !Cache.bHasWritten || FMath::Abs(NormalizedSpeed - Cache.Speed) > ScalarChangeThreshold;
+		const bool bWidthChanged = !Cache.bHasWritten || FMath::Abs(Entry.WidthScale - Cache.Width) > ScalarChangeThreshold;
+		const bool bStrengthChanged = !Cache.bHasWritten || FMath::Abs(Entry.BendStrength - Cache.Strength) > ScalarChangeThreshold;
+
+		if (!Cache.bActive || bPosChanged || bTrailChanged || bSpeedChanged || bWidthChanged || bStrengthChanged)
 		{
-			if (!Inst)
+			Cache.bActive = true;
+			Cache.bHasWritten = true;
+			Cache.PlayerPos = CurrentLocation;
+			Cache.TrailPos = Entry.TrailLocation;
+			Cache.Speed = NormalizedSpeed;
+			Cache.Width = Entry.WidthScale;
+			Cache.Strength = Entry.BendStrength;
+
+			auto WriteSlot = [Index, &CurrentLocation, &Entry, NormalizedSpeed, bPosChanged, bTrailChanged, bSpeedChanged, bWidthChanged, bStrengthChanged](UMaterialParameterCollectionInstance* Inst)
 			{
-				return;
-			}
-			Inst->SetVectorParameterValue(
-				HuntFoliageMPCNames::PlayerPos[Index],
-				FLinearColor(CurrentLocation.X, CurrentLocation.Y, CurrentLocation.Z, 1.0f));
-			Inst->SetVectorParameterValue(
-				HuntFoliageMPCNames::TrailPos[Index],
-				FLinearColor(Entry.TrailLocation.X, Entry.TrailLocation.Y, Entry.TrailLocation.Z, 1.0f));
-			Inst->SetScalarParameterValue(HuntFoliageMPCNames::CharacterSpeed[Index], NormalizedSpeed);
-			Inst->SetScalarParameterValue(HuntFoliageMPCNames::CharacterWidth[Index], Entry.WidthScale);
-			Inst->SetScalarParameterValue(HuntFoliageMPCNames::BendingStrength[Index], Entry.BendStrength);
-		};
+				if (!Inst)
+				{
+					return;
+				}
+				if (bPosChanged)
+				{
+					Inst->SetVectorParameterValue(
+						HuntFoliageMPCNames::PlayerPos[Index],
+						FLinearColor(CurrentLocation.X, CurrentLocation.Y, CurrentLocation.Z, 1.0f));
+				}
+				if (bTrailChanged)
+				{
+					Inst->SetVectorParameterValue(
+						HuntFoliageMPCNames::TrailPos[Index],
+						FLinearColor(Entry.TrailLocation.X, Entry.TrailLocation.Y, Entry.TrailLocation.Z, 1.0f));
+				}
+				if (bSpeedChanged)
+				{
+					Inst->SetScalarParameterValue(HuntFoliageMPCNames::CharacterSpeed[Index], NormalizedSpeed);
+				}
+				if (bWidthChanged)
+				{
+					Inst->SetScalarParameterValue(HuntFoliageMPCNames::CharacterWidth[Index], Entry.WidthScale);
+				}
+				if (bStrengthChanged)
+				{
+					Inst->SetScalarParameterValue(HuntFoliageMPCNames::BendingStrength[Index], Entry.BendStrength);
+				}
+			};
 
-		WriteSlot(BendingInst);
-		WriteSlot(FrostscapeInst);
-		WriteSlot(SpruceInst);
+			WriteSlot(BendingInst);
+			WriteSlot(FrostscapeInst);
+			WriteSlot(SpruceInst);
+		}
 
-		if (Index == 0 && LegacyInst)
+		if (Index == 0 && LegacyInst && (!bHasWrittenLegacyPos || FVector::DistSquared(CurrentLocation, LastLegacyPlayerPos) > PosChangeThresholdSq))
 		{
+			bHasWrittenLegacyPos = true;
+			LastLegacyPlayerPos = CurrentLocation;
 			LegacyInst->SetVectorParameterValue(
 				HuntFoliageMPCNames::LegacyPlayerLocation,
 				FLinearColor(CurrentLocation.X, CurrentLocation.Y, CurrentLocation.Z, 1.0f));
