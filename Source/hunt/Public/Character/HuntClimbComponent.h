@@ -100,6 +100,9 @@ public:
 	bool IsClimbing() const { return bIsClimbing; }
 
 	UFUNCTION(BlueprintPure, Category = "Hunt|Climb")
+	bool IsBlendingPostClimbYaw() const { return bIsBlendingPostClimbYaw; }
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Climb")
 	EHuntClimbType GetActiveClimbType() const { return ActiveClimbType; }
 
 	UFUNCTION(BlueprintPure, Category = "Hunt|Climb")

@@ -16,6 +16,24 @@ void UHuntGripAnimInstance::NativeInitializeAnimation()
 	}
 	const FReferenceSkeleton& Skeleton = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
 	const TArray<FTransform>& Ref = Skeleton.GetRefBonePose();
+	SpineUpper = Skeleton.FindBoneIndex(TEXT("spine_05"));
+	NeckRoot = Skeleton.FindBoneIndex(TEXT("neck_01"));
+	if (NeckRoot == INDEX_NONE)
+	{
+		NeckRoot = Skeleton.FindBoneIndex(TEXT("head"));
+	}
+	FirstPersonHiddenBones.Reset();
+	if (NeckRoot != INDEX_NONE)
+	{
+		FirstPersonHiddenBones.Add(NeckRoot);
+		for (int32 Bone = NeckRoot + 1; Bone < Ref.Num(); ++Bone)
+		{
+			if (Skeleton.GetDepthBetweenBones(Bone, NeckRoot) > 0)
+			{
+				FirstPersonHiddenBones.Add(Bone);
+			}
+		}
+	}
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		FArm& Arm = Arms[Side];
@@ -108,23 +126,59 @@ void UHuntGripAnimInstance::NativePostEvaluateAnimation()
 {
 	Super::NativePostEvaluateAnimation();
 	const AHuntCharacter* Hunter = Cast<AHuntCharacter>(TryGetPawnOwner());
-	if (!Hunter || !Hunter->GetWinchester() || Hunter->GetWinchester()->GetGripWeight() <= 0.f)
+	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	if (!Hunter || !Mesh || !Mesh->GetSkeletalMeshAsset())
 	{
 		return;
 	}
-	const UHuntWinchesterComponent* Weapon = Hunter->GetWinchester();
-	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
-	const FReferenceSkeleton& Skeleton = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
-	const FTransform WeaponToMesh = Weapon->GetComponentTransform().GetRelativeTransform(Mesh->GetComponentTransform());
-	const float Weight = Weapon->GetGripWeight();
 
 	// Game thread, after parallel evaluation and before the component swaps its pose buffers.
 	TArray<FTransform>& Pose = Mesh->GetEditableComponentSpaceTransforms();
 	const TArrayView<const FTransform> Local = Mesh->GetBoneSpaceTransformsView();
-	if (Local.Num() != Pose.Num())
+	if (Local.Num() != Pose.Num() || Pose.IsEmpty())
 	{
 		return;
 	}
+
+	const bool bIsFirstPersonMesh = (Mesh == Hunter->GetFirstPersonMesh());
+	const FQuat RootRot = Pose[0].GetRotation();
+
+	// Always collapse neck/head bones on the owner-only FirstPersonMesh (standing, crouched, climbing,
+	// swimming) so looking straight up never reveals the character's head or chin above the camera.
+	if (bIsFirstPersonMesh)
+	{
+		if (Pose.IsValidIndex(SpineUpper))
+		{
+			// Slightly tuck upper sternum back in torso-local space so looking straight down (-75 deg)
+			// clears the chest jacket cleanly without affecting stance height or 3P visual mesh.
+			Pose[SpineUpper].AddToTranslation(RootRot.RotateVector(FVector(0.0, -3.5, 0.0)));
+		}
+		if (!FirstPersonHiddenBones.IsEmpty())
+		{
+			const FVector Anchor = Pose.IsValidIndex(SpineUpper)
+				? Pose[SpineUpper].GetLocation() + RootRot.RotateVector(FVector(0.0, -8.0, -6.0))
+				: Pose[FirstPersonHiddenBones[0]].GetLocation();
+			for (const int32 HiddenBone : FirstPersonHiddenBones)
+			{
+				if (Pose.IsValidIndex(HiddenBone))
+				{
+					Pose[HiddenBone].SetLocation(Anchor);
+					// Non-zero tiny scale avoids singular tangent matrices in GPUSkinCache while staying sub-millimetre invisible.
+					Pose[HiddenBone].SetScale3D(FVector(0.001, 0.001, 0.001));
+				}
+			}
+		}
+	}
+
+	const UHuntWinchesterComponent* Weapon = Hunter->GetWinchester();
+	if (!Weapon || Weapon->GetGripWeight() <= 0.f)
+	{
+		return;
+	}
+	const FReferenceSkeleton& Skeleton = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const FTransform WeaponToMesh = Weapon->GetComponentTransform().GetRelativeTransform(Mesh->GetComponentTransform());
+	const float Weight = Weapon->GetGripWeight();
+
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		const FArm& Arm = Arms[Side];
@@ -133,10 +187,21 @@ void UHuntGripAnimInstance::NativePostEvaluateAnimation()
 			continue;
 		}
 		FTransform Upper = Pose[Arm.Shoulder];
+		// Subtle, stance-relative scapular protraction in 1P replaces static CtrlRig_FPWarp shoulder pins,
+		// keeping live standing/crouched shoulder height while allowing natural forward rifle carry.
+		if (bIsFirstPersonMesh)
+		{
+			const double ProtractForward = (Side == 0) ? 12.0 : 7.0;
+			Upper.AddToTranslation(RootRot.RotateVector(FVector(0.0, ProtractForward, 0.0)));
+		}
 		FTransform Lower = Pose[Arm.Elbow];
 		FTransform Hand = Pose[Arm.Wrist];
 		const FTransform Goal = Weapon->GetWristTarget(Side != 0) * WeaponToMesh;
-		const FVector Pole = Upper.GetLocation() + WeaponToMesh.TransformVectorNoScale(FVector(-20, Side ? 42 : -34, -70));
+		// Keep 3P elbow pole vectors grounded in animated torso space (+X left, -X right, -Y back, -Z down)
+		// rotated by root bone orientation so OffsetRootBone pivots and low-ready carry keep natural elbows.
+		const FVector Pole = Hunter->IsThirdPersonEnabled()
+			? Upper.GetLocation() + RootRot.RotateVector(FVector(Side ? -36.0 : 30.0, -24.0, -68.0))
+			: Upper.GetLocation() + WeaponToMesh.TransformVectorNoScale(FVector(-20, Side ? 42 : -34, -70));
 		AnimationCore::SolveTwoBoneIK(Upper, Lower, Hand, Pole, Goal.GetLocation(), false, 1.0, 1.0);
 		Hand.SetRotation(Goal.GetRotation() * Arm.PalmBasis.Inverse());
 		Pose[Arm.Shoulder].BlendWith(Upper, Weight);

@@ -25,4 +25,7 @@ private:
 		TMap<int32, FQuat> FingerRotations;
 	};
 	FArm Arms[2];
+	int32 SpineUpper = INDEX_NONE;
+	int32 NeckRoot = INDEX_NONE;
+	TArray<int32> FirstPersonHiddenBones;
 };

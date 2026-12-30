@@ -24,7 +24,10 @@ public:
 
 	void UpdatePose(const AHuntCharacter& Hunter, float DeltaSeconds);
 	void ApplyZoom(FMinimalViewInfo& View) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Winchester|Handling")
 	void SetAimHeld(bool bHeld) { bAimHeld = bHeld; }
+
 	void CycleBolt();
 	void Fire();
 	int32 GetRounds() const { return Rounds; }
@@ -37,6 +40,10 @@ public:
 	const FHuntShotResult& GetLastResult() const { return LastResult; }
 	float GetZeroMetres() const { return Cartridge.ZeroMetres; }
 	float GetAimAlpha() const;
+
+	UFUNCTION(BlueprintPure, Category = "Winchester|Handling")
+	bool IsAimHeld() const { return bAimHeld; }
+	bool HasRecentFireIntent() const { return RecentFireTimer > 0.f; }
 	float GetGripWeight() const { return GripWeight; }
 	float GetLookScale() const;
 	bool IsThroughScope() const;
@@ -111,5 +118,6 @@ private:
 	bool bViewInitialized = false;
 	float CycleTime = -1.f;
 	float Reach = 0.f;
+	float RecentFireTimer = 0.f;
 	FTransform BoltMotion = FTransform::Identity;
 };

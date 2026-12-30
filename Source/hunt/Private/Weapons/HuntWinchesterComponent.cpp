@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Character/HuntCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Debug/HuntLogChannels.h"
 #include "Engine/StaticMesh.h"
@@ -126,6 +127,7 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	if (!Shots.IsEmpty()) SimulateShots(DeltaSeconds);
 	KickAge = FMath::Min(1.f, KickAge + DeltaSeconds);
 	Kick = Window(KickAge, 0.f, .046f, .052f, .36f);
+	RecentFireTimer = FMath::Max(0.f, RecentFireTimer - DeltaSeconds);
 
 	const bool bUnavailable = Hunter.IsClimbing() || Hunter.GetWaterState() == EHuntWaterState::Swimming
 		|| !Hunter.IsPlayerControlled();
@@ -173,7 +175,12 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	const float Lower = 1.f - GripWeight;
 	const float Bob = 0.22f * Speed * FMath::Sin(2.f * StepPhase);
 	const float Sway = 0.28f * Speed * FMath::Sin(StepPhase);
-	const FVector Ready(33.5 + 1.5 * Reach, 11 + Sway - 4 * Sprint, -16 + Bob - 5 * Sprint);
+	// Relaxed two-handed casual hunter carry: held comfortably forward and low-diagonal across the body
+	// so the optic/receiver sit well clear of the face and the walnut forend reads naturally in peripheral view.
+	const FVector Ready(
+		46.5 + 1.5 * Reach - 1.5 * Sprint,
+		9.0 + Sway - 6.0 * Sprint,
+		-23.5 + Bob - 6.0 * Sprint);
 	const FVector Offset = FMath::Lerp(Ready, FVector(33, 0, -10.58), Aim)
 		+ FVector(-3.8 * Kick, 0, 1.2 * Kick - Lower * 24);
 	// Use the same current control rotation as the pawn camera. GetBaseAimRotation
@@ -193,16 +200,74 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 		TurnLag += (Target - TurnLag) * (1. - FMath::Exp(-17. * DeltaSeconds));
 	}
 	bViewInitialized = !bThirdPerson;
-	const FRotator Carry(4.2 * Kick + (-8 - 14 * Sprint + Bob + TurnLag.Y) * Free - 32 * Lower,
-		(-9 - 20 * Sprint + Sway + TurnLag.X) * Free, -6 * Free - 8 * Reach);
-	FVector Eye = Hunter.GetViewCameraComponent()->GetRelativeLocation();
+	const FRotator Carry(
+		4.2 * Kick + (-7.5 - 8.5 * Sprint + Bob + TurnLag.Y) * Free - 32.0 * Lower,
+		(-25.0 - 14.0 * Sprint + Sway + TurnLag.X) * Free,
+		(-11.0 - 4.0 * Sprint) * Free - 8.0 * Reach);
 	if (bThirdPerson)
 	{
 		View.Pitch = FMath::Clamp(View.Pitch, -48.0, 52.0);
-		Eye.X = 5;
+		const FQuat LocalView = Hunter.GetActorQuat().Inverse() * View.Quaternion();
+
+		// Anchor position and un-aimed yaw to the animated skeleton (OffsetRootBone root + spine_05)
+		// so the rifle stays locked across the hunter's chest during pivots, turns, starts, stops,
+		// crouch, jump, and landing instead of snapping to the capsule yaw or floating at 1P eye height.
+		FVector ChestLocal(0.0, 0.0, Hunter.bIsCrouched ? 4.0 : 38.0);
+		FQuat BodyRot = FQuat::Identity;
+		if (const USkeletalMeshComponent* SourceMesh = Hunter.GetMesh())
+		{
+			if (SourceMesh->DoesSocketExist(TEXT("spine_05")))
+			{
+				const FVector SpineWS = SourceMesh->GetSocketLocation(TEXT("spine_05"));
+				const FVector SpineLocal = Hunter.GetActorTransform().InverseTransformPosition(SpineWS);
+				ChestLocal = FVector(
+					FMath::Clamp(SpineLocal.X, -45.0, 45.0),
+					FMath::Clamp(SpineLocal.Y, -45.0, 45.0),
+					SpineLocal.Z + 8.0);
+			}
+			if (SourceMesh->DoesSocketExist(TEXT("root")))
+			{
+				// Mesh space is rotated -90 deg around Z relative to actor space (+Y mesh == +X actor).
+				const FQuat RootLocal = Hunter.GetActorQuat().Inverse()
+					* SourceMesh->GetSocketQuaternion(TEXT("root"))
+					* FRotator(0.0, 90.0, 0.0).Quaternion();
+				BodyRot = FRotator(0.0, RootLocal.Rotator().Yaw, 0.0).Quaternion();
+			}
+		}
+
+		const float Bob3P = 0.35f * Speed * FMath::Sin(2.f * StepPhase);
+		const float Sway3P = 0.55f * Speed * FMath::Sin(StepPhase);
+		const FVector Ready3P(
+			43.5 + 1.5 * Reach - 2.0 * Sprint,
+			0.5 + Sway3P - 2.5 * Sprint + 4.0 * Reach,
+			-27.5 + Bob3P - 2.0 * Sprint + 5.0 * Reach);
+		const FVector Aim3P(43.5, 11.5, 1.5);
+		const FVector Offset3P = FMath::Lerp(Ready3P, Aim3P, Aim)
+			+ FVector(-3.8 * Kick, 0.0, 1.2 * Kick - Lower * 22.0);
+		const FRotator Carry3P(
+			4.2 * Kick + (-12.0 - 4.0 * Sprint + 6.0 * Reach + Bob3P * 1.5) * Free - 24.0 * Lower,
+			(-30.0 - 8.0 * Sprint + 12.0 * Reach + Sway3P * 1.5) * Free,
+			(-9.0 - 3.0 * Sprint) * Free - 6.0 * Reach);
+
+		// Keep low-ready carry in animated body space during 3P OrientToMovement so camera orbiting
+		// and OffsetRootBone pivots never twist the rifle across the torso; smoothly align to view when aiming/firing.
+		const float FacingAlpha = FMath::Max(
+			FMath::SmoothStep(0.0f, 0.65f, Aim),
+			RecentFireTimer > 0.f ? 1.0f : 0.0f);
+		const FQuat BaseRot = FQuat::Slerp(BodyRot, LocalView, FacingAlpha);
+		SetRelativeLocationAndRotation(ChestLocal + BaseRot.RotateVector(Offset3P), BaseRot * Carry3P.Quaternion());
 	}
-	const FQuat LocalView = Hunter.GetActorQuat().Inverse() * View.Quaternion();
-	SetRelativeLocationAndRotation(Eye + LocalView.RotateVector(Offset), LocalView * Carry.Quaternion());
+	else
+	{
+		// When glancing straight up/down without aiming, limit un-aimed rifle pitch so arms never over-extend
+		// or pull sleeves into the upper viewport; full pitch blends back smoothly on aim or shot.
+		const float FullPitchAlpha = FMath::Max(Aim, RecentFireTimer > 0.f ? 1.f : 0.f);
+		FRotator CarryView = View;
+		CarryView.Pitch = FMath::Lerp(FMath::Clamp(View.Pitch, -55.0, 40.0), View.Pitch, FullPitchAlpha);
+		const FVector Eye = Hunter.GetViewCameraComponent()->GetRelativeLocation();
+		const FQuat LocalView = Hunter.GetActorQuat().Inverse() * CarryView.Quaternion();
+		SetRelativeLocationAndRotation(Eye + LocalView.RotateVector(Offset), LocalView * Carry.Quaternion());
+	}
 	const bool bShowParts = !IsThroughScope() && GripWeight > 0.f;
 	const auto Mode = bThirdPerson ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::FirstPerson;
 	for (UStaticMeshComponent* Part : Parts)
@@ -273,6 +338,7 @@ void UHuntWinchesterComponent::Fire()
 	bSpent = true;
 	--Rounds;
 	KickAge = 0.f;
+	RecentFireTimer = 0.75f;
 	UGameplayStatics::PlaySoundAtLocation(this, ShotSound, Muzzle, .86f, FMath::FRandRange(.97f, 1.03f));
 
 	// Prevent shooting through cover when the cosmetic barrel clips through it.

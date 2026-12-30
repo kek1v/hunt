@@ -12,7 +12,8 @@
 UHuntFootPlacementComponent::UHuntFootPlacementComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.bStartWithTickEnabled = true;
+	// GASP SandboxCharacter_CMC_ABP owns foot placement via AnimGraphNode_FootPlacement_0.
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
 }
 

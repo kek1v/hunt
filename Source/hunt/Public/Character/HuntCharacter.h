@@ -237,6 +237,30 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hunt|Climb")
 	bool IsClimbing() const;
 
+	/** Returns true when animation and character rotation should face the camera (1P or 3P aiming/firing). */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Animation")
+	bool WantsToStrafeForAnimation() const;
+
+	/** Returns true when aim-offset / turn-in-place aiming posture is desired. */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Animation")
+	bool WantsToAimForAnimation() const;
+
+	/** Returns true when the character wants walk-pace locomotion (not running or sprinting). */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Animation")
+	bool WantsToWalkForAnimation() const;
+
+	/** Returns true when full top-end sprint gait is requested and active. */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Animation")
+	bool WantsToSprintForAnimation() const;
+
+	/** Returns GASP E_Gait enum index: 0 = Walk, 1 = Run, 2 = Sprint. */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Animation")
+	int32 GetAnimationGaitIndex() const;
+
+	/** Returns yaw-only facing intent for GASP Motion Matching (camera yaw in Strafe, movement yaw in OrientToMovement). */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Animation")
+	FRotator GetAnimationOrientationIntent() const;
+
 	bool IsJumpHeld() const { return bIsJumpHeld; }
 
 protected:
@@ -247,6 +271,7 @@ protected:
 	void HandleCapsuleHit(UPrimitiveComponent* InHitComponent, AActor* InOtherActor, UPrimitiveComponent* InOtherComp, FVector InNormalImpulse, const FHitResult& InHit);
 
 	void ApplyMovementDefaultsImmediate();
+	void UpdateRotationMode();
 	void UpdateWaterInteraction(float InDeltaSeconds);
 	void UpdateUnderwaterPostProcess(float InDeltaSeconds);
 	void UpdateWaterRippleMPC(float InWorldTimeSeconds);
@@ -311,15 +336,15 @@ protected:
 
 	/** Movement speed while crouched in cm/s. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement", meta = (ClampMin = "10.0", Units = "cm/s"))
-	float CrouchedWalkSpeed = 140.0f;
+	float CrouchedWalkSpeed = 180.0f;
 
 	/** Speed multiplier when moving purely sideways (strafing). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement", meta = (ClampMin = "0.1", ClampMax = "1.0"))
-	float StrafeSpeedMultiplier = 0.85f;
+	float StrafeSpeedMultiplier = 0.90f;
 
 	/** Speed multiplier when moving purely backward. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement", meta = (ClampMin = "0.1", ClampMax = "1.0"))
-	float BackwardSpeedMultiplier = 0.70f;
+	float BackwardSpeedMultiplier = 0.75f;
 
 	/** Minimum dot product between input direction and actor forward required to sprint. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement", meta = (ClampMin = "0.0", ClampMax = "0.99"))
@@ -335,27 +360,31 @@ protected:
 
 	/** Multiplier applied to ground friction during sharp direction reversals (lower = heavier pivot slide). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement|Inertia", meta = (ClampMin = "0.1", ClampMax = "1.0", EditCondition = "bEnableMovementInertia"))
-	float PivotFrictionScale = 0.45f;
+	float PivotFrictionScale = 0.78f;
 
 	/** Multiplier applied to acceleration during sharp direction reversals. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement|Inertia", meta = (ClampMin = "0.1", ClampMax = "1.0", EditCondition = "bEnableMovementInertia"))
-	float PivotAccelerationScale = 0.55f;
+	float PivotAccelerationScale = 0.82f;
 
 	/** Minimum horizontal speed (cm/s) before pivot counter-momentum takes effect. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Movement|Inertia", meta = (ClampMin = "0.0", EditCondition = "bEnableMovementInertia", Units = "cm/s"))
 	float PivotInertiaMinSpeed = 80.0f;
 
-	/** Forward camera X offset relative to capsule center (cm) to avoid clipping inside chest/head. */
+	/** Forward camera X offset relative to capsule center while standing (cm). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (Units = "cm"))
-	float CameraForwardOffset = 12.0f;
+	float CameraForwardOffset = 15.0f;
 
-	/** Target camera Z offset relative to capsule center while standing (cm). */
+	/** Forward camera X offset relative to capsule center while crouched (cm) to stay clear of the leaning torso. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (Units = "cm"))
-	float StandingCameraHeightOffset = 64.0f;
+	float CrouchedCameraForwardOffset = 18.0f;
 
-	/** Target camera Z offset relative to capsule center while crouched (cm). */
+	/** Target camera Z offset relative to capsule center while standing (cm, eye level on SK_Survival_Character). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (Units = "cm"))
-	float CrouchedCameraHeightOffset = 32.0f;
+	float StandingCameraHeightOffset = 71.0f;
+
+	/** Target camera Z offset relative to capsule center while crouched (cm, eye level inside 58 cm half-height capsule). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (Units = "cm"))
+	float CrouchedCameraHeightOffset = 54.0f;
 
 	/** Smoothing speed for eye-height transitions between standing and crouching. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hunt|Camera", meta = (ClampMin = "0.1"))
@@ -567,7 +596,8 @@ private:
 	FVector PreviousHorizontalVelocity = FVector::ZeroVector;
 	FVector SmoothedLocalAcceleration = FVector::ZeroVector;
 	float CurrentPivotInertiaFactor = 0.0f;
-	float CurrentCameraBaseZ = 64.0f;
+	float CurrentCameraBaseZ = 71.0f;
+	float CurrentCameraForwardX = 15.0f;
 	float CurrentBobPhase = 0.0f;
 	float CurrentBobOffsetZ = 0.0f;
 	float CurrentBobAmplitude = 1.6f;

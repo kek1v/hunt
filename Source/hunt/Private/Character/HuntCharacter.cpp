@@ -62,9 +62,9 @@ AHuntCharacter::AHuntCharacter()
 	ViewCameraComponent->bUsePawnControlRotation = true;
 	ViewCameraComponent->SetFieldOfView(DefaultFOV);
 	ViewCameraComponent->bEnableFirstPersonFieldOfView = true;
-	ViewCameraComponent->FirstPersonFieldOfView = 75.0f;
+	ViewCameraComponent->FirstPersonFieldOfView = 88.0f;
 	ViewCameraComponent->bEnableFirstPersonScale = true;
-	ViewCameraComponent->FirstPersonScale = 0.6f;
+	ViewCameraComponent->FirstPersonScale = 0.65f;
 
 	ThirdPersonSpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("ThirdPersonSpringArm"));
 	ThirdPersonSpringArm->SetupAttachment(CapsuleComp);
@@ -95,32 +95,33 @@ AHuntCharacter::AHuntCharacter()
 	MotionWarpingComponent = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarpingComponent"));
 	ClimbComponent = CreateDefaultSubobject<UHuntClimbComponent>(TEXT("ClimbComponent"));
 
-	// Realistic hunting locomotion defaults (cm/s) with separate braking friction for weight/inertia.
-	WalkProfile.MaxSpeed = 320.0f;
-	WalkProfile.MaxAcceleration = 650.0f;
-	WalkProfile.BrakingDeceleration = 650.0f;
-	WalkProfile.GroundFriction = 4.5f;
-	WalkProfile.BrakingFriction = 2.5f;
-	WalkProfile.BobAmplitude = 1.6f;
-	WalkProfile.BobFrequency = 7.5f;
+	// Grounded hunting locomotion defaults calibrated to GASP mocap speeds (Walk 200, Run 500, Crouch 180-234 cm/s).
+	WalkProfile.MaxSpeed = 200.0f;
+	WalkProfile.MaxAcceleration = 950.0f;
+	WalkProfile.BrakingDeceleration = 1200.0f;
+	WalkProfile.GroundFriction = 6.5f;
+	WalkProfile.BrakingFriction = 4.5f;
+	WalkProfile.BobAmplitude = 1.2f;
+	WalkProfile.BobFrequency = 6.5f;
 
-	QuietWalkProfile.MaxSpeed = 150.0f;
-	QuietWalkProfile.MaxAcceleration = 420.0f;
-	QuietWalkProfile.BrakingDeceleration = 750.0f;
-	QuietWalkProfile.GroundFriction = 6.5f;
-	QuietWalkProfile.BrakingFriction = 4.5f;
-	QuietWalkProfile.BobAmplitude = 0.7f;
-	QuietWalkProfile.BobFrequency = 5.0f;
+	QuietWalkProfile.MaxSpeed = 155.0f;
+	QuietWalkProfile.MaxAcceleration = 700.0f;
+	QuietWalkProfile.BrakingDeceleration = 1100.0f;
+	QuietWalkProfile.GroundFriction = 7.0f;
+	QuietWalkProfile.BrakingFriction = 5.0f;
+	QuietWalkProfile.BobAmplitude = 0.6f;
+	QuietWalkProfile.BobFrequency = 4.8f;
 
-	SprintProfile.MaxSpeed = 580.0f;
-	SprintProfile.MaxAcceleration = 850.0f;
-	SprintProfile.BrakingDeceleration = 520.0f;
-	SprintProfile.GroundFriction = 2.8f;
-	SprintProfile.BrakingFriction = 1.6f;
-	SprintProfile.BobAmplitude = 3.0f;
-	SprintProfile.BobFrequency = 11.0f;
+	SprintProfile.MaxSpeed = 490.0f;
+	SprintProfile.MaxAcceleration = 1150.0f;
+	SprintProfile.BrakingDeceleration = 1350.0f;
+	SprintProfile.GroundFriction = 5.5f;
+	SprintProfile.BrakingFriction = 3.5f;
+	SprintProfile.BobAmplitude = 2.0f;
+	SprintProfile.BobFrequency = 9.0f;
 
 	CurrentCameraBaseZ = StandingCameraHeightOffset;
+	CurrentCameraForwardX = CameraForwardOffset;
 	CurrentThirdPersonBaseZ = ThirdPersonStandingHeightOffset;
 	CurrentBobAmplitude = WalkProfile.BobAmplitude;
 	CurrentBobFrequency = WalkProfile.BobFrequency;
@@ -135,6 +136,9 @@ AHuntCharacter::AHuntCharacter()
 		MoveComp->bCanWalkOffLedgesWhenCrouching = true;
 		MoveComp->bUseSeparateBrakingFriction = true;
 		MoveComp->BrakingFrictionFactor = 1.0f;
+		MoveComp->bOrientRotationToMovement = false;
+		MoveComp->bUseControllerDesiredRotation = false;
+		MoveComp->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
 		MoveComp->bEnablePhysicsInteraction = true;
 		MoveComp->bPushForceScaledToMass = false;
 		MoveComp->InitialPushForceFactor = 250.0f;
@@ -175,6 +179,7 @@ void AHuntCharacter::BeginPlay()
 	}
 
 	CurrentCameraBaseZ = bIsCrouched ? CrouchedCameraHeightOffset : StandingCameraHeightOffset;
+	CurrentCameraForwardX = bIsCrouched ? CrouchedCameraForwardOffset : CameraForwardOffset;
 	CurrentThirdPersonBaseZ = bIsCrouched ? ThirdPersonCrouchedHeightOffset : ThirdPersonStandingHeightOffset;
 	bIsThirdPerson = bStartInThirdPerson;
 	CurrentBobAmplitude = WalkProfile.BobAmplitude;
@@ -188,7 +193,7 @@ void AHuntCharacter::BeginPlay()
 	UnderwaterPostProcessWeight = 0.0f;
 	if (ViewCameraComponent)
 	{
-		ViewCameraComponent->SetRelativeLocation(FVector(CameraForwardOffset, 0.0f, CurrentCameraBaseZ));
+		ViewCameraComponent->SetRelativeLocation(FVector(CurrentCameraForwardX, 0.0f, CurrentCameraBaseZ));
 		ViewCameraComponent->SetFieldOfView(DefaultFOV);
 	}
 	if (ThirdPersonSpringArm)
@@ -294,6 +299,7 @@ void AHuntCharacter::Tick(float InDeltaSeconds)
 	Super::Tick(InDeltaSeconds);
 
 	UpdateWaterInteraction(InDeltaSeconds);
+	UpdateRotationMode();
 	UpdateLocomotionGait(InDeltaSeconds);
 	UpdateFirstPersonCamera(InDeltaSeconds);
 	UpdateThirdPersonCamera(InDeltaSeconds);
@@ -463,6 +469,90 @@ bool AHuntCharacter::IsClimbing() const
 	return ClimbComponent && ClimbComponent->IsClimbing();
 }
 
+bool AHuntCharacter::WantsToStrafeForAnimation() const
+{
+	if (!bIsThirdPerson)
+	{
+		return true;
+	}
+
+	if (Winchester && (Winchester->IsAimHeld() || Winchester->GetAimAlpha() > 0.05f || Winchester->HasRecentFireIntent()))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool AHuntCharacter::WantsToAimForAnimation() const
+{
+	if (Winchester && (Winchester->IsAimHeld() || Winchester->GetAimAlpha() > 0.05f))
+	{
+		return true;
+	}
+
+	return !bIsThirdPerson;
+}
+
+bool AHuntCharacter::WantsToWalkForAnimation() const
+{
+	return GetAnimationGaitIndex() == 0;
+}
+
+bool AHuntCharacter::WantsToSprintForAnimation() const
+{
+	return GetAnimationGaitIndex() == 2;
+}
+
+int32 AHuntCharacter::GetAnimationGaitIndex() const
+{
+	if (IsSprinting())
+	{
+		if (!bIsCrouched && SprintProfile.MaxSpeed >= 560.0f && GetVelocity().Size2D() >= 510.0)
+		{
+			return 2;
+		}
+		return 1;
+	}
+
+	return 0;
+}
+
+FRotator AHuntCharacter::GetAnimationOrientationIntent() const
+{
+	if (WantsToStrafeForAnimation())
+	{
+		return FRotator(0.0, GetControlRotation().Yaw, 0.0);
+	}
+
+	if (const UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		const FVector Accel2D(MoveComp->GetCurrentAcceleration().X, MoveComp->GetCurrentAcceleration().Y, 0.0);
+		if (Accel2D.SizeSquared() > 1.0)
+		{
+			return FRotator(0.0, Accel2D.Rotation().Yaw, 0.0);
+		}
+	}
+
+	return FRotator(0.0, GetActorRotation().Yaw, 0.0);
+}
+
+void AHuntCharacter::UpdateRotationMode()
+{
+	if (IsClimbing() || (ClimbComponent && ClimbComponent->IsBlendingPostClimbYaw()))
+	{
+		return;
+	}
+
+	const bool bShouldStrafe = WantsToStrafeForAnimation();
+	bUseControllerRotationYaw = bShouldStrafe;
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->bOrientRotationToMovement = !bShouldStrafe;
+		MoveComp->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
+	}
+}
+
 void AHuntCharacter::ToggleCameraPerspective()
 {
 	SetThirdPersonEnabled(!bIsThirdPerson);
@@ -508,6 +598,7 @@ void AHuntCharacter::ApplyCameraPerspective()
 	{
 		FirstPersonMesh->SetVisibility(!bIsThirdPerson, true);
 	}
+	UpdateRotationMode();
 }
 
 bool AHuntCharacter::HasForwardSprintIntent() const
@@ -524,6 +615,11 @@ bool AHuntCharacter::HasForwardSprintIntent() const
 		return false;
 	}
 
+	if (!WantsToStrafeForAnimation())
+	{
+		return true;
+	}
+
 	const FVector Forward2D(GetActorForwardVector().X, GetActorForwardVector().Y, 0.0);
 	const double ForwardDot = FVector::DotProduct(Accel2D.GetSafeNormal(), Forward2D.GetSafeNormal());
 	return ForwardDot >= static_cast<double>(SprintMinForwardDot);
@@ -532,6 +628,11 @@ bool AHuntCharacter::HasForwardSprintIntent() const
 bool AHuntCharacter::CanSprintNow() const
 {
 	if (!bIsSprintRequested || bIsQuietWalkActive)
+	{
+		return false;
+	}
+
+	if (Winchester && Winchester->IsAimHeld())
 	{
 		return false;
 	}
@@ -570,6 +671,11 @@ bool AHuntCharacter::IsSprinting() const
 
 float AHuntCharacter::ComputeDirectionalSpeedMultiplier() const
 {
+	if (!WantsToStrafeForAnimation())
+	{
+		return 1.0f;
+	}
+
 	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	if (!MoveComp)
 	{
@@ -993,7 +1099,7 @@ void AHuntCharacter::UpdateLocomotionGait(float InDeltaSeconds)
 		MoveComp->BrakingDecelerationWalking = FMath::FInterpTo(MoveComp->BrakingDecelerationWalking, TargetProfile.BrakingDeceleration, InDeltaSeconds, GaitTransitionInterpSpeed);
 		MoveComp->GroundFriction = FMath::FInterpTo(MoveComp->GroundFriction, TargetGroundFriction, InDeltaSeconds, GaitTransitionInterpSpeed);
 		MoveComp->BrakingFriction = FMath::FInterpTo(MoveComp->BrakingFriction, TargetBrakingFriction, InDeltaSeconds, GaitTransitionInterpSpeed);
-		const float CrouchedSprintSpeed = FMath::Min(CrouchedWalkSpeed * 1.72f, SprintProfile.MaxSpeed);
+		const float CrouchedSprintSpeed = FMath::Min(CrouchedWalkSpeed * 1.30f, SprintProfile.MaxSpeed);
 		const float TargetCrouchedSpeed = (CanSprintNow()
 			? CrouchedSprintSpeed
 			: CrouchedWalkSpeed * ComputeDirectionalSpeedMultiplier()) * WaterSpeedScale;
@@ -1051,9 +1157,11 @@ void AHuntCharacter::UpdateFirstPersonCamera(float InDeltaSeconds)
 		return;
 	}
 
-	// Smooth eye-height interpolation between standing and crouched stances.
+	// Smooth eye-height and forward-offset interpolation between standing and crouched stances.
 	const float TargetBaseZ = bIsCrouched ? CrouchedCameraHeightOffset : StandingCameraHeightOffset;
+	const float TargetForwardX = bIsCrouched ? CrouchedCameraForwardOffset : CameraForwardOffset;
 	CurrentCameraBaseZ = FMath::FInterpTo(CurrentCameraBaseZ, TargetBaseZ, InDeltaSeconds, CameraHeightInterpSpeed);
+	CurrentCameraForwardX = FMath::FInterpTo(CurrentCameraForwardX, TargetForwardX, InDeltaSeconds, CameraHeightInterpSpeed);
 
 	// Smooth per-gait vertical head bob scaled by current horizontal ground speed.
 	const FHuntGaitMovementProfile& ActiveProfile = GetTargetGaitProfile();
@@ -1086,7 +1194,7 @@ void AHuntCharacter::UpdateFirstPersonCamera(float InDeltaSeconds)
 	CurrentBobOffsetZ = FMath::FInterpTo(CurrentBobOffsetZ, TargetBobZ, InDeltaSeconds, 12.0f);
 
 	FVector CamLoc = ViewCameraComponent->GetRelativeLocation();
-	CamLoc.X = CameraForwardOffset;
+	CamLoc.X = CurrentCameraForwardX;
 	CamLoc.Y = 0.0f;
 	CamLoc.Z = CurrentCameraBaseZ + CurrentBobOffsetZ;
 	ViewCameraComponent->SetRelativeLocation(CamLoc);
