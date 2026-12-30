@@ -23,6 +23,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Water/HuntWaterSubsystem.h"
+#include "Weather/HuntWeatherSubsystem.h"
 #include "Wildlife/HuntFoliageInteractionSubsystem.h"
 
 AHuntCharacter::AHuntCharacter()
@@ -1405,6 +1406,18 @@ void AHuntCharacter::DisplayDebug(UCanvas* InCanvas, const FDebugDisplayInfo& In
 			ClimbComponent->IsClimbing() ? TEXT("YES") : TEXT("no"),
 			static_cast<int32>(ClimbComponent->GetActiveClimbType()),
 			ClimbComponent->GetActiveLedgeInfo().LedgeHeight));
+	}
+
+	if (UHuntDebugSettings::IsWeatherDebugEnabled())
+	{
+		if (const UWorld* World = GetWorld())
+		{
+			if (const UHuntWeatherSubsystem* WeatherSub = World->GetSubsystem<UHuntWeatherSubsystem>())
+			{
+				DebugManager.SetDrawColor(FColor(145, 210, 255));
+				DebugManager.DrawString(WeatherSub->BuildDebugSummaryString());
+			}
+		}
 	}
 #endif
 }

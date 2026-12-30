@@ -75,6 +75,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Winchester|Ballistics")
 	bool bShowTrail = true;
 
+	UPROPERTY(EditDefaultsOnly, Category="Winchester|Ballistics")
+	bool bApplyWeatherWind = true;
+
 	TArray<FVector> Trail;
 	float TimeSinceImpact = 0.f;
 	TArray<FHuntFlight> Shots;

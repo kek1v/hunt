@@ -11,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Weapons/HuntRangeTarget.h"
+#include "Weather/HuntWeatherSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -386,6 +387,7 @@ void UHuntWinchesterComponent::SimulateShots(float DeltaSeconds)
 {
 	UWorld* World = GetWorld();
 	const double Gravity = World->GetGravityZ() * .01;
+	const UHuntWeatherSubsystem* WeatherSub = bApplyWeatherWind ? World->GetSubsystem<UHuntWeatherSubsystem>() : nullptr;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(HuntBullet), true, GetOwner());
 	Query.bReturnPhysicalMaterial = true;
 	for (int32 I = Shots.Num() - 1; I >= 0; --I)
@@ -397,11 +399,12 @@ void UHuntWinchesterComponent::SimulateShots(float DeltaSeconds)
 		{
 			const double Step = FMath::Min(1. / 120., Remaining);
 			const FHuntFlight Previous = Flight;
-			Flight.Advance(Step, Gravity, Cartridge.DragPerMetre);
+			const FVector WindMps = WeatherSub ? WeatherSub->GetWindVelocityAtLocationMps(Flight.PositionCm) : FVector::ZeroVector;
+			Flight.Advance(Step, Gravity, Cartridge.DragPerMetre, WindMps);
 			if (World->LineTraceSingleByChannel(Hit, Previous.PositionCm, Flight.PositionCm, ECC_Visibility, Query))
 			{
 				Flight = Previous;
-				Flight.Advance(Step * Hit.Time, Gravity, Cartridge.DragPerMetre);
+				Flight.Advance(Step * Hit.Time, Gravity, Cartridge.DragPerMetre, WindMps);
 				Flight.PositionCm = Hit.ImpactPoint;
 				if (Flight.Shot == ShotCount && bShowTrail) Trail.Add(Flight.PositionCm);
 				break;

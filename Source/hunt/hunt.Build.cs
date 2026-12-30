@@ -43,6 +43,7 @@ public class hunt : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("PCG");
 			PrivateDependencyModuleNames.Add("Landscape");
+			PrivateDependencyModuleNames.Add("NiagaraEditor");
 		}
 
 		bool bEnableHuntDebug = Target.Configuration != UnrealTargetConfiguration.Shipping;

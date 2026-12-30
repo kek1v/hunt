@@ -7,8 +7,21 @@
 #include "CanvasItem.h"
 #include "GlobalRenderResources.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Weapons/HuntWinchesterComponent.h"
 #include "Weapons/HuntRangeTarget.h"
+#include "Weather/HuntWeatherSubsystem.h"
+
+#if HUNT_WITH_DEBUG
+namespace HuntWeatherHUDCVars
+{
+	static TAutoConsoleVariable<int32> CVarShowWeatherHUD(
+		TEXT("hunt.Weather.HUD"),
+		0,
+		TEXT("Show compact weather and wind HUD telemetry panel (0 = off, 1 = on)."),
+		ECVF_Cheat);
+}
+#endif
 
 void AHuntScopeHUD::BuildMask(const FVector2D& Center, double Radius)
 {
@@ -58,6 +71,15 @@ void AHuntScopeHUD::DrawHUD()
 		DrawTrail(*Rifle, true);
 		DrawRangePanel(*Rifle);
 	}
+#if HUNT_WITH_DEBUG
+	if (HuntWeatherHUDCVars::CVarShowWeatherHUD.GetValueOnGameThread() > 0)
+	{
+		if (const UHuntWeatherSubsystem* Weather = GetWorld()->GetSubsystem<UHuntWeatherSubsystem>())
+		{
+			DrawWeatherPanel(*Weather, *Hunter);
+		}
+	}
+#endif
 }
 
 void AHuntScopeHUD::DrawOptic(const AHuntCharacter& Hunter, const UHuntWinchesterComponent& Weapon)
@@ -257,4 +279,44 @@ void AHuntScopeHUD::DrawRangePanel(const UHuntWinchesterComponent& Rifle)
 	{
 		Line(98, Last.bImpact ? TEXT("OFF TARGET") : TEXT("OUT OF RANGE"), Brass);
 	}
+}
+
+void AHuntScopeHUD::DrawWeatherPanel(const UHuntWeatherSubsystem& Weather, const AHuntCharacter& Hunter)
+{
+	const FHuntWeatherSnapshot& Snap = Weather.GetWeatherSnapshot();
+	FHuntLocalWeatherQueryResult Local;
+	Weather.QueryWeatherAtLocation(Hunter.GetActorLocation(), Local, false);
+
+	const float Scale = FMath::Clamp(FMath::Min(Canvas->SizeX / 1350.f, Canvas->SizeY / 800.f), .7f, 2.f);
+	const float W = 330.f * Scale;
+	const float H = 104.f * Scale;
+	const float X = Canvas->SizeX - W - 22.f * Scale;
+	const float Y = 22.f * Scale;
+
+	const FLinearColor Back(.009f, .016f, .02f, .84f);
+	const FLinearColor Ice(.46f, .78f, 1.f, 1.f);
+	const FLinearColor Paper(.90f, .93f, .91f, 1.f);
+	const FLinearColor Mint(.26f, .93f, .72f, 1.f);
+
+	DrawRect(Back, X, Y, W, H);
+	DrawRect(Ice, X, Y, 3.f * Scale, H);
+
+	const int32 Hours = FMath::FloorToInt(Snap.TimeOfDayHours);
+	const int32 Minutes = FMath::FloorToInt((Snap.TimeOfDayHours - static_cast<float>(Hours)) * 60.f);
+	const FString StateText = (Snap.CurrentWeather == Snap.TargetWeather)
+		? FString(HuntWeather::LexToString(Snap.CurrentWeather))
+		: FString::Printf(TEXT("%s -> %s %.0f%%"),
+			HuntWeather::LexToString(Snap.CurrentWeather),
+			HuntWeather::LexToString(Snap.TargetWeather),
+			Snap.TransitionAlpha * 100.f);
+
+	auto Line = [&](float Row, const FString& Text, FLinearColor Color)
+	{
+		DrawText(Text, Color, X + 14.f * Scale, Y + Row * Scale, GEngine->GetMediumFont(), Scale);
+	};
+
+	Line(9.f, FString::Printf(TEXT("%s   |   DAY %d  %02d:%02d"), *StateText.ToUpper(), Snap.DayNumber, Hours, Minutes), Ice);
+	Line(32.f, FString::Printf(TEXT("TEMP %.1f C   |   VIS %.0f m   |   %.0f hPa"), Local.TemperatureC, Local.EffectiveVisibilityMeters, Snap.BarometricPressureHPa), Paper);
+	Line(55.f, FString::Printf(TEXT("WIND %.1f m/s %s (%.0f deg)   GUST %.0f%%"), Local.LocalWindSpeedMps, HuntWeather::CompassLabelFromAzimuth(Snap.WindAzimuthDeg), Snap.WindAzimuthDeg, Snap.GustFactor * 100.f), Mint);
+	Line(78.f, FString::Printf(TEXT("RAIN %.0f%%   SNOW %.0f%%   WET %.0f%%   NOISE %.2f"), Snap.RainIntensity * 100.f, Snap.SnowIntensity * 100.f, Snap.SurfaceWetness * 100.f, Snap.AmbientNoiseLevel), Paper);
 }

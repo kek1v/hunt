@@ -35,7 +35,7 @@ struct FHuntFlight
 	double Metres = 0;
 	int32 Shot = 0;
 
-	void Advance(double Dt, double GravityMps2, double DragPerMetre);
+	void Advance(double Dt, double GravityMps2, double DragPerMetre, const FVector& WindVelocityMps = FVector::ZeroVector);
 };
 
 struct FHuntShotResult

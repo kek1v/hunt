@@ -7,12 +7,13 @@ bool FHuntCartridge::IsValid() const
 		&& LifetimeSeconds >= 1 && LifetimeSeconds <= 10;
 }
 
-void FHuntFlight::Advance(double Dt, double GravityMps2, double DragPerMetre)
+void FHuntFlight::Advance(double Dt, double GravityMps2, double DragPerMetre, const FVector& WindVelocityMps)
 {
-	// Midpoint integration with quadratic drag. Velocity remains in metres per second.
+	// Midpoint integration with quadratic drag relative to air mass. Velocity remains in metres per second.
 	auto Acceleration = [=](const FVector& V)
 	{
-		return FVector(0, 0, GravityMps2) - V * (DragPerMetre * V.Size());
+		const FVector Relative = V - WindVelocityMps;
+		return FVector(0, 0, GravityMps2) - Relative * (DragPerMetre * Relative.Size());
 	};
 	const FVector HalfStep = VelocityMps + Acceleration(VelocityMps) * (0.5 * Dt);
 	PositionCm += HalfStep * (Dt * 100.0);

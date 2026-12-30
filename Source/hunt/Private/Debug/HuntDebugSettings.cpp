@@ -17,6 +17,12 @@ namespace HuntDebugCVars
 		-1,
 		TEXT("Override discrete Enhanced Input diagnostic logging (-1 = use HuntDebugSettings, 0 = off, 1 = on)."),
 		ECVF_Cheat);
+
+	static TAutoConsoleVariable<int32> CVarShowWeatherDebug(
+		TEXT("hunt.Debug.Weather"),
+		-1,
+		TEXT("Override weather ShowDebug telemetry (-1 = use HuntDebugSettings, 0 = off, 1 = on)."),
+		ECVF_Cheat);
 }
 #endif
 
@@ -53,6 +59,22 @@ bool UHuntDebugSettings::ShouldLogDiscreteInput()
 
 	const UHuntDebugSettings* Settings = GetDefault<UHuntDebugSettings>();
 	return Settings && Settings->bLogDiscreteInputActions;
+#else
+	return false;
+#endif
+}
+
+bool UHuntDebugSettings::IsWeatherDebugEnabled()
+{
+#if HUNT_WITH_DEBUG
+	const int32 CVarValue = HuntDebugCVars::CVarShowWeatherDebug.GetValueOnGameThread();
+	if (CVarValue >= 0)
+	{
+		return CVarValue > 0;
+	}
+
+	const UHuntDebugSettings* Settings = GetDefault<UHuntDebugSettings>();
+	return Settings && Settings->bShowWeatherDebug;
 #else
 	return false;
 #endif

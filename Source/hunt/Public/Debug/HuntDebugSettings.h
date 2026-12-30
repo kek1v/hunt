@@ -26,9 +26,16 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Input")
 	bool bLogDiscreteInputActions = false;
 
+	/** Show authoritative weather, wind, temperature, and visibility telemetry during 'ShowDebug'. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Weather")
+	bool bShowWeatherDebug = true;
+
 	/** Returns true when character locomotion debug telemetry is enabled via CVar or DeveloperSettings. */
 	static bool IsLocomotionDebugEnabled();
 
 	/** Returns true when discrete input actions should be logged for diagnostics. */
 	static bool ShouldLogDiscreteInput();
+
+	/** Returns true when weather debug telemetry is enabled via CVar or DeveloperSettings. */
+	static bool IsWeatherDebugEnabled();
 };
