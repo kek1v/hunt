@@ -75,12 +75,15 @@ bool FHuntRangeTest::RunTest(const FString& Parameters)
 	};
 	Step(1.4f, [Capture](AHuntPlayerController&, UHuntWinchesterComponent&){ Capture(TEXT("Range")); });
 	Step(.45f, [Key](AHuntPlayerController& P, UHuntWinchesterComponent&){ Key(P,EKeys::RightMouseButton,IE_Pressed); });
-	// Last shot deliberately misses the plate and hits the catch wall.
-	const float Angles[] = {0, -11, 7, 13, 1.4f};
-	const float Distances[] = {100, 50, 200, 300, 103};
-	for (int32 Index = 0; Index < 5; ++Index)
+	// Shot five stops on the catch wall. Shot six is the raised 500 m plate.
+	const float Angles[] = {0, -11, 7, 13, 1.4f, -5.5f};
+	const float Distances[] = {100, 50, 200, 300, 103, 500};
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Angles); ++Index)
 	{
-		Step(.7f, [Yaw = Angles[Index]](AHuntPlayerController& P, UHuntWinchesterComponent&){ P.SetControlRotation(FRotator(0,Yaw,0)); });
+		Step(.7f, [Yaw = Angles[Index], Index](AHuntPlayerController& P, UHuntWinchesterComponent&)
+		{
+			P.SetControlRotation(FRotator(Index == 5 ? .46 : 0., Yaw, 0));
+		});
 		Step(.5f, [this, Key](AHuntPlayerController& P, UHuntWinchesterComponent& W)
 		{
 			TestTrue(TEXT("Scope raised"), W.IsThroughScope());
@@ -91,15 +94,26 @@ bool FHuntRangeTest::RunTest(const FString& Parameters)
 			Key(P,EKeys::LeftMouseButton,IE_Released);
 			W.Fire();
 		});
-		Step(.8f, [this, Index, Expected = Distances[Index], Capture](AHuntPlayerController&, UHuntWinchesterComponent& W)
+		if (Index == 5)
+		{
+			Step(.31f, [this, Capture](AHuntPlayerController&, UHuntWinchesterComponent& W)
+			{
+				TestTrue(TEXT("Trail ends at the moving bullet"), W.GetTrail().Num() > 2 &&
+					FVector::Dist(W.GetTrail()[0], W.GetTrail().Last()) < 50000 && W.GetLastResult().Flight.Shot == 5);
+				Capture(TEXT("InFlight"));
+			});
+		}
+		Step(.75f, [this, Index, Expected = Distances[Index], Capture](AHuntPlayerController&, UHuntWinchesterComponent& W)
 		{
 			const FHuntShotResult& Last = W.GetLastResult();
 			TestEqual(TEXT("One shot per cycle"), W.GetShots(), Index+1);
-			TestTrue(TEXT("Spent chamber"), W.NeedsBolt() && W.GetRounds() == 4-Index);
+			TestTrue(TEXT("Spent chamber"), W.NeedsBolt() && W.GetRounds() == 4-Index%5);
 			TestTrue(TEXT("Resolved the current shot"), Last.bImpact && Last.Flight.Shot == Index+1);
-			TestEqual(TEXT("One score per plate, none on wall"), W.GetHits(), FMath::Min(Index+1,4));
+			TestEqual(TEXT("One score per plate, none on wall"), W.GetHits(), Index+1 - (Index >= 4 ? 1 : 0));
 			TestTrue(TEXT("First obstruction at expected distance"), FMath::Abs(Last.Flight.Metres - Expected) < 2.0);
 			TestTrue(TEXT("Nonzero time and energy"), Last.Flight.Seconds > .04 && Last.EnergyJoules > 0);
+			TestTrue(TEXT("Trail stops on first impact"), W.GetTrail().Num() >= 2 &&
+				W.GetTrail().Last().Equals(Last.Flight.PositionCm, .01));
 			if (Index == 0) TestTrue(TEXT("Centre at zero"), Last.Score == 10);
 			if (Index == 3) TestTrue(TEXT("Drop at 300 m"), Last.OffsetCm.Y < -30);
 			if (Index == 4) TestEqual(TEXT("Wall is not a target"), Last.Score, 0);
@@ -113,13 +127,14 @@ bool FHuntRangeTest::RunTest(const FString& Parameters)
 		});
 		Step(1.2f, [this, Index](AHuntPlayerController&, UHuntWinchesterComponent& W)
 		{
+			if (Index == 4) TestEqual(TEXT("Practice refill"), W.GetRounds(), 5);
 			TestFalse(TEXT("Chamber ready"), W.NeedsBolt());
 			TestEqual(TEXT("Cannot shoot during cycle"), W.GetShots(), Index+1);
 		});
 	}
 	Step(.5f, [this, Key](AHuntPlayerController& P, UHuntWinchesterComponent& W)
 	{
-		TestEqual(TEXT("Practice refill"), W.GetRounds(), 5);
+		TestTrue(TEXT("Trail clears after impact"), W.GetTrail().IsEmpty());
 		Key(P,EKeys::RightMouseButton,IE_Released);
 		P.SetControlRotation(FRotator::ZeroRotator);
 	});

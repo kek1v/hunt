@@ -15,6 +15,8 @@ public:
 private:
 	void DrawOptic(const class AHuntCharacter& Hunter, const class UHuntWinchesterComponent& Weapon);
 	void DrawRangePanel(const class UHuntWinchesterComponent& Weapon);
+	void DrawTrail(const class UHuntWinchesterComponent& Weapon, bool bProfile);
+	TArray<FCanvasUVTri> TrailMesh;
 	void BuildMask(const FVector2D& Center, double Radius);
 	TArray<FCanvasUVTri> Mask;
 	FVector2D LastCenter = FVector2D::ZeroVector;

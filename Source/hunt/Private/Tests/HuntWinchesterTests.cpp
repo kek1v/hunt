@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
 #include "Character/HuntCharacter.h"
+#include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -95,12 +96,42 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Wrist reaches the grip"), FVector::Dist(Hand, Goal) < 2.0);
 		}
 	};
-	Step(0.6f, [this, Key, CheckHands](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	// A controller turn must not move the rifle pivot in view space. Compare
+	// consecutive frames, with the camera alternating direction across centre.
+	const auto Pivot = MakeShared<FVector>();
+	const FRotator OriginalRotation = PC->GetControlRotation();
+	for (int32 I = 0; I <= 10; ++I)
+	{
+		Step(I == 0 ? .65f : .001f, [this, Pivot, OriginalRotation, I](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+		{
+			if (APlayerController* Player = Cast<APlayerController>(Hunter.GetController()))
+			{
+				FVector Eye;
+				FRotator View;
+				Player->GetPlayerViewPoint(Eye, View);
+				const FVector Local = View.UnrotateVector(Gun.GetComponentLocation() - Eye);
+				if (!I) *Pivot = Local;
+				TestTrue(TEXT("Stable camera-relative pivot"), FVector::Dist(Local, *Pivot) < .05);
+				Player->SetControlRotation(I == 10 ? OriginalRotation :
+					OriginalRotation + FRotator(2. * FMath::Sin(double(I)), I % 2 ? 4 : -4, 0));
+			}
+		});
+	}
+	Step(0.6f, [this, Key, CheckHands, Pivot](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
 		TestTrue(TEXT("Ready on ground"), Hunter.GetCharacterMovement()->IsMovingOnGround() && Gun.GetGripWeight() >= 1.f);
 		TestTrue(TEXT("Visible at rest"), Gun.GetChildComponent(0) && Gun.GetChildComponent(0)->IsVisible());
 		TestNotNull(TEXT("First-person grip"), Cast<UHuntGripAnimInstance>(Hunter.GetFirstPersonMesh()->GetAnimInstance()));
 		CheckHands(*Hunter.GetFirstPersonMesh(), Gun);
+		const FVector Eye = Hunter.GetViewCameraComponent()->GetComponentLocation();
+		TestTrue(TEXT("No idle drift"), Hunter.GetViewRotation().UnrotateVector(Gun.GetComponentLocation() - Eye).Equals(*Pivot, .05));
+		for (const FName Joint : {FName(TEXT("index_02_l")), FName(TEXT("middle_02_l")), FName(TEXT("ring_02_l")),
+			FName(TEXT("pinky_02_l")), FName(TEXT("index_02_r")), FName(TEXT("thumb_02_l"))})
+		{
+			const FVector Local = Gun.GetComponentTransform().InverseTransformPosition(Hunter.GetFirstPersonMesh()->GetSocketLocation(Joint));
+			const bool bThumb = Joint == TEXT("thumb_02_l");
+			TestTrue(*FString::Printf(TEXT("%s outside the stock"), *Joint.ToString()), (bThumb ? -Local.Y : Local.Y) > 2.3);
+		}
 		Key(Hunter, EKeys::RightMouseButton, IE_Pressed);
 	});
 	Step(0.6f, [this, Key](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)

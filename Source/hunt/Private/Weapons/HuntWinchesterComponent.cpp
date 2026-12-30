@@ -118,6 +118,11 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 		return;
 	}
 
+	if (!Trail.IsEmpty() && LastResult.Flight.Shot == ShotCount)
+	{
+		TimeSinceImpact += DeltaSeconds;
+		if (GetTrailAlpha() <= 0.f) Trail.Reset();
+	}
 	if (!Shots.IsEmpty()) SimulateShots(DeltaSeconds);
 	KickAge = FMath::Min(1.f, KickAge + DeltaSeconds);
 	Kick = Window(KickAge, 0.f, .046f, .052f, .36f);
@@ -153,7 +158,6 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	const float Aim = GetAimAlpha();
 	const float Speed = FMath::Min(1.f, float(Hunter.GetVelocity().Size2D() / 320.0));
 	StepPhase = FMath::Fmod(StepPhase + DeltaSeconds * Speed * (8.f + Sprint * 3.f), UE_TWO_PI);
-	BreathPhase = FMath::Fmod(BreathPhase + DeltaSeconds * 1.55f, UE_TWO_PI);
 	const float Lift = Window(CycleTime, 0.19f, 0.34f, 0.69f, 0.83f);
 	const float Pull = Window(CycleTime, 0.34f, 0.49f, 0.54f, 0.69f);
 	Reach = Window(CycleTime, 0.02f, 0.19f, 0.83f, 1.f);
@@ -167,15 +171,30 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	// Keep the optic axis (10.58 cm above the model origin) centred at full raise.
 	const float Free = 1.f - Aim;
 	const float Lower = 1.f - GripWeight;
-	const float Bob = 0.28f * FMath::Sin(BreathPhase) + 0.45f * Speed * FMath::Sin(2.f * StepPhase);
-	const float Sway = 0.6f * Speed * FMath::Sin(StepPhase);
-	const FVector Ready(35 + 1.5 * Reach, 11 + Sway - 4 * Sprint, -18 + Bob - 5 * Sprint);
+	const float Bob = 0.22f * Speed * FMath::Sin(2.f * StepPhase);
+	const float Sway = 0.28f * Speed * FMath::Sin(StepPhase);
+	const FVector Ready(33.5 + 1.5 * Reach, 11 + Sway - 4 * Sprint, -16 + Bob - 5 * Sprint);
 	const FVector Offset = FMath::Lerp(Ready, FVector(33, 0, -10.58), Aim)
 		+ FVector(-3.8 * Kick, 0, 1.2 * Kick - Lower * 24);
-	const FRotator Carry(4.2 * Kick + (-8 - 14 * Sprint + Bob) * Free - 32 * Lower,
-		(-9 - 20 * Sprint + Sway) * Free, -6 * Free - 8 * Reach);
-	FRotator View = Hunter.GetBaseAimRotation();
-	View.Pitch = FRotator::NormalizeAxis(View.Pitch);
+	// Use the same current control rotation as the pawn camera. GetBaseAimRotation
+	// reads the previous camera cache during character tick, introducing a frame of lag.
+	FRotator View = Hunter.GetViewRotation().GetNormalized();
+	const FRotator Delta = (View - LastView).GetNormalized();
+	LastView = View;
+	if (!bViewInitialized || bThirdPerson || DeltaSeconds <= UE_SMALL_NUMBER
+		|| DeltaSeconds > .15f || FMath::Abs(Delta.Yaw) > 45 || FMath::Abs(Delta.Pitch) > 45)
+	{
+		TurnLag = FVector2D::ZeroVector;
+	}
+	else
+	{
+		const FVector2D SpeedDps = FVector2D(Delta.Yaw, Delta.Pitch) / DeltaSeconds;
+		const FVector2D Target = (-.0025 * SpeedDps).GetClampedToMaxSize(.42);
+		TurnLag += (Target - TurnLag) * (1. - FMath::Exp(-17. * DeltaSeconds));
+	}
+	bViewInitialized = !bThirdPerson;
+	const FRotator Carry(4.2 * Kick + (-8 - 14 * Sprint + Bob + TurnLag.Y) * Free - 32 * Lower,
+		(-9 - 20 * Sprint + Sway + TurnLag.X) * Free, -6 * Free - 8 * Reach);
 	FVector Eye = Hunter.GetViewCameraComponent()->GetRelativeLocation();
 	if (bThirdPerson)
 	{
@@ -200,17 +219,22 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	}
 }
 
+FRotator UHuntWinchesterComponent::GripRotation(bool bRight)
+{
+	return bRight ? FRotator(10, -16, 0) : FRotator(10, 79, -88);
+}
+
 FTransform UHuntWinchesterComponent::GetWristTarget(bool bRight) const
 {
 	// Local X points along the palm, Z towards the index finger.
 	if (!bRight)
 	{
-		return FTransform(FRotator(7, 32, -82), LeftWrist);
+		return FTransform(GripRotation(false), LeftWrist);
 	}
 	const FVector Handle = BoltMotion.TransformPosition(Knob);
 	FVector Wrist = FMath::Lerp(RightWrist, Handle + FVector(-6.5, 3.7, -1.2), Reach);
 	Wrist.Y += 3.5 * FMath::Sin(UE_PI * Reach);
-	return FTransform(FRotator(12, -8 - 12 * Reach, 6), Wrist);
+	return FTransform(GripRotation(true) + FRotator(2, -4, 6) * Reach, Wrist);
 }
 
 void UHuntWinchesterComponent::Fire()
@@ -241,6 +265,8 @@ void UHuntWinchesterComponent::Fire()
 	ToZero.Z -= .5 * GetWorld()->GetGravityZ() * Time * Time;
 
 	FHuntFlight Flight;
+	Trail.Reset();
+	TimeSinceImpact = 0.f;
 	Flight.Shot = ++ShotCount;
 	Flight.PositionCm = Muzzle;
 	Flight.VelocityMps = ToZero.GetSafeNormal() * Cartridge.SpeedMps;
@@ -258,6 +284,7 @@ void UHuntWinchesterComponent::Fire()
 		ResolveShot(Flight, Block);
 		return;
 	}
+	if (bShowTrail) Trail.Add(Muzzle);
 	Shots.Add(Flight);
 }
 
@@ -282,7 +309,15 @@ void UHuntWinchesterComponent::SimulateShots(float DeltaSeconds)
 				Flight = Previous;
 				Flight.Advance(Step * Hit.Time, Gravity, Cartridge.DragPerMetre);
 				Flight.PositionCm = Hit.ImpactPoint;
+				if (Flight.Shot == ShotCount && bShowTrail) Trail.Add(Flight.PositionCm);
 				break;
+			}
+			// Keep only the most recent actual flight. Sample by distance, not frame rate.
+			if (Flight.Shot == ShotCount && !Trail.IsEmpty() &&
+				(FVector::DistSquared(Trail.Last(), Flight.PositionCm) >= FMath::Square(300.) ||
+				Flight.Seconds >= Cartridge.LifetimeSeconds - UE_SMALL_NUMBER))
+			{
+				Trail.Add(Flight.PositionCm);
 			}
 			Remaining -= Step;
 		}

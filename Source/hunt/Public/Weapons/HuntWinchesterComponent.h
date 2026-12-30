@@ -29,6 +29,8 @@ public:
 	void Fire();
 	int32 GetRounds() const { return Rounds; }
 	bool NeedsBolt() const { return bSpent; }
+	TConstArrayView<FVector> GetTrail() const { return Trail; }
+	float GetTrailAlpha() const { return 1.f - FMath::SmoothStep(.7f, 2.2f, TimeSinceImpact); }
 	int32 GetShots() const { return ShotCount; }
 	int32 GetHits() const { return HitCount; }
 	int32 GetScore() const { return Score; }
@@ -39,6 +41,7 @@ public:
 	float GetLookScale() const;
 	bool IsThroughScope() const;
 	bool IsCycling() const { return CycleTime >= 0.f; }
+	static FRotator GripRotation(bool bRight);
 	FTransform GetWristTarget(bool bRight) const;
 
 private:
@@ -60,6 +63,11 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Winchester|Audio")
 	TObjectPtr<USoundBase> DrySound;
 
+	UPROPERTY(EditDefaultsOnly, Category="Winchester|Ballistics")
+	bool bShowTrail = true;
+
+	TArray<FVector> Trail;
+	float TimeSinceImpact = 0.f;
 	TArray<FHuntFlight> Shots;
 	FHuntShotResult LastResult;
 	int32 ShotCount = 0;
@@ -80,10 +88,10 @@ private:
 	float ScopeFOV = 24.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Winchester|Grip")
-	FVector RightWrist = FVector(-31.5, 4.3, -1.5);
+	FVector RightWrist = FVector(-33.6, 7.25, -2.8);
 
 	UPROPERTY(EditDefaultsOnly, Category="Winchester|Grip")
-	FVector LeftWrist = FVector(-8, -4, -2.8);
+	FVector LeftWrist = FVector(-2.4, -5.8, -3.1);
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMesh>> Meshes;
@@ -98,7 +106,9 @@ private:
 	float GripWeight = 0.f;
 	float Sprint = 0.f;
 	float StepPhase = 0.f;
-	float BreathPhase = 0.f;
+	FRotator LastView = FRotator::ZeroRotator;
+	FVector2D TurnLag = FVector2D::ZeroVector;
+	bool bViewInitialized = false;
 	float CycleTime = -1.f;
 	float Reach = 0.f;
 	FTransform BoltMotion = FTransform::Identity;

@@ -56,21 +56,50 @@ void UHuntGripAnimInstance::NativeInitializeAnimation()
 				Arm.Descendants.Add(Bone);
 			}
 		}
-		// Flex around the knuckle row. The right index rests alongside the stock.
-		for (const TCHAR* Finger : {TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky")})
+		// Rest directions in the rifle frame, from knuckle to tip. Convert once
+		// using the mesh's own phalanx axes; retain bone lengths and local twist.
+		const FQuat Palm = UHuntWinchesterComponent::GripRotation(Side != 0).Quaternion() * Arm.PalmBasis.Inverse();
+		auto PoseDigit = [&](const TCHAR* Name, FVector First, FVector Second, FVector Third)
 		{
-			for (int32 Joint = 1; Joint <= 3; ++Joint)
+			FQuat Chain = FQuat::Identity;
+			int32 Previous = INDEX_NONE;
+			const FVector Directions[] = {First, Second, Third};
+			for (int32 J = 1; J <= 3; ++J)
 			{
-				const int32 Bone = Find(*FString::Printf(TEXT("%s_0%d"), Finger, Joint));
-				if (Bone == INDEX_NONE)
+				const int32 Bone = Find(*FString::Printf(TEXT("%s_0%d"), Name, J));
+				if (Bone == INDEX_NONE) break;
+				const int32 Parent = Skeleton.GetParentIndex(Bone);
+				if (J == 1)
 				{
-					continue;
+					Chain = Palm * RelativeToPalm(Parent).GetRotation();
+					if (Parent != Wrist) Arm.FingerRotations.Add(Parent, Ref[Parent].GetRotation());
 				}
-				const FVector Axis = RelativeToPalm(Bone).InverseTransformVectorNoScale(Arm.PalmBasis.GetAxisZ());
-				const float Angle = (Side && FCString::Strcmp(Finger, TEXT("index")) == 0)
-					? 6.f : (Joint == 2 ? 54.f : 31.f);
-				Arm.FingerRotations.Add(Bone, Ref[Bone].GetRotation() * FQuat(Axis, FMath::DegreesToRadians(Side ? -Angle : Angle)));
+				else if (Parent != Previous) break;
+				const int32 Next = J < 3 ? Find(*FString::Printf(TEXT("%s_0%d"), Name, J + 1)) : Bone;
+				if (Next == INDEX_NONE) break;
+				const FVector Axis = Ref[Next].GetLocation().GetSafeNormal();
+				const FQuat Rest = Chain * Ref[Bone].GetRotation();
+				const FQuat Desired = FQuat::FindBetweenNormals(Rest.RotateVector(Axis), Directions[J-1].GetSafeNormal()) * Rest;
+				Arm.FingerRotations.Add(Bone, Chain.Inverse() * Desired);
+				Chain = Desired;
+				Previous = Bone;
 			}
+		};
+		if (Side == 0)
+		{
+			PoseDigit(TEXT("thumb"), {.66,.2,.8}, {1,.022,.33}, {1,.01,.06});
+			PoseDigit(TEXT("index"), {.5,.29,1}, {.5,-.2,1}, {.62,-.33,1});
+			PoseDigit(TEXT("middle"), {.4,.02,1}, {.46,-.13,1}, {.55,-.32,1});
+			PoseDigit(TEXT("ring"), {.30,0,1}, {.37,-.12,1}, {.45,-.29,1});
+			PoseDigit(TEXT("pinky"), {.18,.15,1}, {.28,-.08,1}, {.35,-.24,1});
+		}
+		else
+		{
+			PoseDigit(TEXT("thumb"), {.65,-.31,1}, {.3,-1,.54}, {.53,-1,-.05});
+			PoseDigit(TEXT("index"), {1,-.12,.12}, {1,-.05,.04}, {1,-.02,-.04});
+			PoseDigit(TEXT("middle"), {.42,-1,-.68}, {-.13,-1,-.1}, {-.55,-1,.20});
+			PoseDigit(TEXT("ring"), {.21,-1,-.24}, {-.12,-1,-.15}, {-.48,-1,.34});
+			PoseDigit(TEXT("pinky"), {.04,-1,-.1}, {-.32,-1,-.05}, {-.65,-1,.48});
 		}
 	}
 }

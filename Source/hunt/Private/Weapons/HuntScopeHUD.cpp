@@ -52,8 +52,10 @@ void AHuntScopeHUD::DrawHUD()
 
 	const UHuntWinchesterComponent* Rifle = Hunter->GetWinchester();
 	DrawOptic(*Hunter, *Rifle);
+	DrawTrail(*Rifle, false);
 	if (GetWorld()->GetMapName().EndsWith(TEXT("L_WinchesterRange")))
 	{
+		DrawTrail(*Rifle, true);
 		DrawRangePanel(*Rifle);
 	}
 }
@@ -107,6 +109,99 @@ void AHuntScopeHUD::DrawOptic(const AHuntCharacter& Hunter, const UHuntWincheste
 	DrawRect(Ink, X - Width * 2, Y + R * 0.22f, Width * 5, R * 0.78f);
 }
 
+void AHuntScopeHUD::DrawTrail(const UHuntWinchesterComponent& Weapon, bool bProfile)
+{
+	const TConstArrayView<FVector> Path = Weapon.GetTrail();
+	if (Path.Num() < 2) return;
+	const float Alpha = Weapon.GetTrailAlpha();
+	const float Scale = FMath::Clamp(FMath::Min(Canvas->SizeX / 1350.f, Canvas->SizeY / 800.f), .7f, 2.f);
+	// Batch thin translucent strips. HUD lines drawn with the default canvas line
+	// blend mode ignore opacity. Project again every frame, including during kick.
+	TrailMesh.Reset();
+	auto Segment = [this, Alpha](FVector2D A, FVector2D B, double Width, float Opacity)
+	{
+		const FVector2D D = B - A;
+		if (D.IsNearlyZero()) return;
+		const FVector2D N = FVector2D(-D.Y,D.X).GetSafeNormal() * (.5 * Width);
+		FCanvasUVTri T;
+		T.V0_Color = T.V1_Color = T.V2_Color = FLinearColor(1,1,1,Opacity * Alpha);
+		T.V0_Pos = A - N;
+		T.V1_Pos = B - N;
+		T.V2_Pos = B + N;
+		TrailMesh.Add(T);
+		T.V1_Pos = T.V2_Pos;
+		T.V2_Pos = A + N;
+		TrailMesh.Add(T);
+	};
+	auto Flush = [this]()
+	{
+		if (TrailMesh.IsEmpty()) return;
+		FCanvasTriangleItem Strokes(TrailMesh, GWhiteTexture);
+		Strokes.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Strokes);
+		TrailMesh.Reset();
+	};
+	if (!bProfile)
+	{
+		// Keep the trace visible against the vertical reticle but inside the lens.
+		const FVector2D Centre(.5 * Canvas->SizeX, .5 * Canvas->SizeY);
+		const double RadiusSq = FMath::Square(.43 * FMath::Min(Canvas->SizeX, Canvas->SizeY));
+		FVector2D Previous = FVector2D::ZeroVector;
+		bool bPreviousVisible = false;
+		for (int32 I = 0; I < Path.Num(); ++I)
+		{
+			const FVector Projected = Canvas->Project(Path[I]);
+			const FVector2D Point(Projected.X, Projected.Y);
+			const bool bVisible = Projected.Z > 0 && (!Weapon.IsThroughScope() || (Point - Centre).SizeSquared() < RadiusSq);
+			if (bVisible && bPreviousVisible)
+			{
+				const float Progress = float(I) / (Path.Num() - 1);
+				Segment(Previous, Point, 4.5 * Scale, .10f);
+				Segment(Previous, Point, 1.85 * Scale, .55f + .32f * Progress);
+			}
+			if (bVisible) Previous = Point;
+			bPreviousVisible = bVisible;
+		}
+		Flush();
+		if (bPreviousVisible && Weapon.GetLastResult().Flight.Shot < Weapon.GetShots())
+		{
+			DrawRect(FLinearColor(1, 1, 1, .96f), Previous.X - 2 * Scale, Previous.Y - 2 * Scale, 4 * Scale, 4 * Scale);
+		}
+		return;
+	}
+	// The direct view foreshortens a shot. Plot actual world height vs distance
+	// in the range panel, magnifying the vertical axis and labelling its span.
+	const FVector Origin = Path[0];
+	const double Length = (Path.Last()-Origin).Size2D();
+	if (Length <= 100.) return;
+	const float X = 22 * Scale;
+	const float Y = Canvas->SizeY - 242 * Scale;
+	double Low = 0, High = 0;
+	for (const FVector& P : Path)
+	{
+		Low = FMath::Min(Low, P.Z - Origin.Z);
+		High = FMath::Max(High, P.Z - Origin.Z);
+	}
+	const double Span = FMath::Max(High - Low, 10.);
+	const double Run = Weapon.GetLastResult().Flight.Shot < Weapon.GetShots() ? FMath::Max(50000., Length) : Length;
+	auto Plot = [&](const FVector& P)
+	{
+		const FVector D = P - Origin;
+		return FVector2D(X + (16 + 268 * D.Size2D() / Run) * Scale, Y + (77 - 44 * (D.Z - Low) / Span) * Scale);
+	};
+	DrawRect(FLinearColor(.009f,.016f,.02f,.86f * Alpha), X, Y, 300 * Scale, 92 * Scale);
+	DrawText(FString::Printf(TEXT("SIDE   /   %.0f m    /    Z %.0f cm"),Run * .01, Span),
+		FLinearColor(1,1,1,Alpha), X+15*Scale, Y+8*Scale, GEngine->GetMediumFont(), Scale);
+	Segment(Plot(Origin), Plot(Origin)+FVector2D(268*Scale,0), Scale,.18f);
+	for (int32 I = 1; I < Path.Num(); ++I)
+	{
+		Segment(Plot(Path[I-1]), Plot(Path[I]), 1.65 * Scale,.94f);
+	}
+	Flush();
+	const FVector2D End = Plot(Path.Last());
+	DrawRect(FLinearColor(1,1,1,Alpha),End.X-2*Scale,End.Y-2*Scale,4*Scale,4*Scale);
+}
+
 void AHuntScopeHUD::DrawRangePanel(const UHuntWinchesterComponent& Rifle)
 {
 	const float Scale = FMath::Clamp(FMath::Min(Canvas->SizeX / 1350.f, Canvas->SizeY / 800.f), .7f, 2.f);
@@ -130,7 +225,7 @@ void AHuntScopeHUD::DrawRangePanel(const UHuntWinchesterComponent& Rifle)
 	const FHuntShotResult& Last = Rifle.GetLastResult();
 	if (Last.Flight.Shot == 0 || Last.Flight.Shot < Rifle.GetShots())
 	{
-		Line(81, Rifle.GetShots() ? TEXT("IN FLIGHT") : TEXT("50   /   100   /   200   /   300 m"), Mint);
+		Line(81, Rifle.GetShots() ? TEXT("IN FLIGHT") : TEXT("50  /  100  /  200  /  300  /  500 m"), Mint);
 		return;
 	}
 	Line(76, FString::Printf(TEXT("%.1f m   %.0f ms   %.0f m/s   %.0f J"), Last.Flight.Metres,
