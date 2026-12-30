@@ -49,6 +49,8 @@ public:
 	bool IsThroughScope() const;
 	bool IsCycling() const { return CycleTime >= 0.f; }
 	static FRotator GripRotation(bool bRight);
+	static FRotator BoltGripRotation();
+	float GetBoltReach() const { return Reach; }
 	FTransform GetWristTarget(bool bRight) const;
 
 private:
@@ -95,10 +97,10 @@ private:
 	float ScopeFOV = 24.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Winchester|Grip")
-	FVector RightWrist = FVector(-33.6, 7.25, -2.8);
+	FVector RightWrist = FVector(-35.6, 7.8, -2.8);
 
 	UPROPERTY(EditDefaultsOnly, Category="Winchester|Grip")
-	FVector LeftWrist = FVector(-2.4, -5.8, -3.1);
+	FVector LeftWrist = FVector(-4.95, -5.54, -1.63);
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMesh>> Meshes;

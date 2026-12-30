@@ -96,6 +96,32 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Wrist reaches the grip"), FVector::Dist(Hand, Goal) < 2.0);
 		}
 	};
+	const auto CheckSupport = [this](USkeletalMeshComponent& Mesh, UHuntWinchesterComponent& Gun)
+	{
+		const FVector Wrist = Mesh.GetSocketLocation(TEXT("hand_l"));
+		const FVector Arm = Wrist - Mesh.GetSocketLocation(TEXT("lowerarm_l"));
+		const FVector Palm = .5 * (Mesh.GetSocketLocation(TEXT("index_01_l")) + Mesh.GetSocketLocation(TEXT("pinky_01_l"))) - Wrist;
+		TestTrue(TEXT("Support hand follows forearm within 35 degrees"),
+			FVector::DotProduct(Arm.GetSafeNormal(), Palm.GetSafeNormal()) > FMath::Cos(FMath::DegreesToRadians(35.)));
+		const FTransform& RiflePose = Gun.GetComponentTransform();
+		const FVector Knuckles = RiflePose.InverseTransformPosition(Wrist + Palm);
+		TestTrue(TEXT("Support palm stays under the wood"), Knuckles.Z < 0 && FMath::Abs(Knuckles.Y) < 6.);
+		for (const FName Tip : {FName(TEXT("index_03_l")), FName(TEXT("middle_03_l")), FName(TEXT("ring_03_l")), FName(TEXT("pinky_03_l"))})
+		{
+			const FVector Finger = RiflePose.InverseTransformPosition(Mesh.GetSocketLocation(Tip));
+			TestTrue(*FString::Printf(TEXT("%s stays below barrel"), *Tip.ToString()), Finger.Z < 5. && Finger.Y > 2.);
+		}
+	};
+	const auto CheckBoltGrip = [this](USkeletalMeshComponent& Mesh, UHuntWinchesterComponent& Gun)
+	{
+		const USceneComponent* Bolt = Gun.GetChildComponent(3);
+		if (!TestNotNull(TEXT("Moving bolt mesh"), Bolt)) return;
+		// Measure against the rendered mesh in its imported space, independently of the wrist target.
+		const FVector Knob = Bolt->GetComponentTransform().TransformPosition(FVector(2.95, 28.4, 1.3));
+		TestTrue(TEXT("Fingers closed on moving handle"), Gun.GetBoltReach() > .99f);
+		TestTrue(TEXT("Index hooks under knob"), FVector::Dist(Mesh.GetSocketLocation(TEXT("index_03_r")), Knob) < 3.);
+		TestTrue(TEXT("Thumb opposes index"), FVector::Dist(Mesh.GetSocketLocation(TEXT("thumb_03_r")), Knob) < 5.);
+	};
 	// A controller turn must not move the rifle pivot in view space. Compare
 	// consecutive frames, with the camera alternating direction across centre.
 	const auto Pivot = MakeShared<FVector>();
@@ -117,12 +143,13 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 			}
 		});
 	}
-	Step(0.6f, [this, Key, CheckHands, Pivot](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	Step(0.6f, [this, Key, CheckHands, CheckSupport, Pivot](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
 		TestTrue(TEXT("Ready on ground"), Hunter.GetCharacterMovement()->IsMovingOnGround() && Gun.GetGripWeight() >= 1.f);
 		TestTrue(TEXT("Visible at rest"), Gun.GetChildComponent(0) && Gun.GetChildComponent(0)->IsVisible());
 		TestNotNull(TEXT("First-person grip"), Cast<UHuntGripAnimInstance>(Hunter.GetFirstPersonMesh()->GetAnimInstance()));
 		CheckHands(*Hunter.GetFirstPersonMesh(), Gun);
+		CheckSupport(*Hunter.GetFirstPersonMesh(), Gun);
 		const FVector Eye = Hunter.GetViewCameraComponent()->GetComponentLocation();
 		TestTrue(TEXT("No idle drift"), Hunter.GetViewRotation().UnrotateVector(Gun.GetComponentLocation() - Eye).Equals(*Pivot, .05));
 		for (const FName Joint : {FName(TEXT("index_02_l")), FName(TEXT("middle_02_l")), FName(TEXT("ring_02_l")),
@@ -144,7 +171,7 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Scope axis centred"), View.Rotation.Vector().Equals(Gun.GetForwardVector(), 0.001));
 		Key(Hunter, EKeys::R, IE_Pressed);
 	});
-	Step(0.45f, [this, Key](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	Step(0.45f, [this, Key, CheckBoltGrip](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
 		if (const USceneComponent* Bolt = Gun.GetChildComponent(3))
 		{
@@ -152,6 +179,7 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("Arms visible for the bolt stroke"), Hunter.GetFirstPersonMesh()->IsVisible());
 		TestTrue(TEXT("Bolt interrupts aim"), Gun.IsCycling() && !Gun.IsThroughScope());
+		CheckBoltGrip(*Hunter.GetFirstPersonMesh(), Gun);
 		Key(Hunter, EKeys::R, IE_Released);
 	});
 	Step(1.35f, [this, Key](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
@@ -164,13 +192,65 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 		Key(Hunter, EKeys::RightMouseButton, IE_Released);
 		Hunter.SetThirdPersonEnabled(true);
 	});
-	Step(0.55f, [this, bOriginalThird, OriginalTick, WeakBody, OriginalBodyTick, CheckHands](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	Step(0.55f, [this, WeakBody, CheckHands, CheckSupport](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
 		TestTrue(TEXT("Release restores normal view"), !Gun.IsThroughScope() && Gun.GetAimAlpha() == 0.f);
 		TestTrue(TEXT("Third-person rifle visible"), Gun.GetChildComponent(0) && Gun.GetChildComponent(0)->IsVisible());
 		if (USkeletalMeshComponent* Visual = WeakBody.Get())
 		{
 			CheckHands(*Visual, Gun);
+			CheckSupport(*Visual, Gun);
+		}
+		Gun.SetAimHeld(true);
+	});
+	Step(.55f, [this, WeakBody, CheckHands, CheckSupport](AHuntCharacter&, UHuntWinchesterComponent& Gun)
+	{
+		TestTrue(TEXT("Rifle shouldered in third person"), Gun.GetAimAlpha() > .99f);
+		if (USkeletalMeshComponent* Visual = WeakBody.Get())
+		{
+			CheckHands(*Visual, Gun);
+			CheckSupport(*Visual, Gun);
+		}
+	});
+	for (const double Pitch : {38., -38.})
+	{
+		Step(.05f, [OriginalRotation, Pitch](AHuntCharacter& Hunter, UHuntWinchesterComponent&)
+		{
+			if (AController* Player = Hunter.GetController())
+			{
+				Player->SetControlRotation(FRotator(Pitch, OriginalRotation.Yaw, 0));
+			}
+		});
+		Step(.55f, [WeakBody, CheckHands](AHuntCharacter&, UHuntWinchesterComponent& Gun)
+		{
+			if (USkeletalMeshComponent* Visual = WeakBody.Get()) CheckHands(*Visual, Gun);
+		});
+	}
+	Step(.05f, [OriginalRotation](AHuntCharacter& Hunter, UHuntWinchesterComponent&)
+	{
+		if (AController* Player = Hunter.GetController()) Player->SetControlRotation(OriginalRotation);
+	});
+	Step(.5f, [](AHuntCharacter&, UHuntWinchesterComponent& Gun)
+	{
+		Gun.SetAimHeld(false);
+		Gun.CycleBolt();
+	});
+	Step(.59f, [WeakBody, CheckBoltGrip, CheckSupport](AHuntCharacter&, UHuntWinchesterComponent& Gun)
+	{
+		if (USkeletalMeshComponent* Visual = WeakBody.Get())
+		{
+			CheckBoltGrip(*Visual, Gun);
+			CheckSupport(*Visual, Gun);
+		}
+	});
+	Step(.85f, [this, bOriginalThird, OriginalTick, WeakBody, OriginalBodyTick, CheckHands](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	{
+		TestTrue(TEXT("Hand releases bolt"), !Gun.IsCycling() && Gun.GetBoltReach() == 0.f);
+		if (USkeletalMeshComponent* Visual = WeakBody.Get())
+		{
+			CheckHands(*Visual, Gun);
+			const FVector Index = Gun.GetComponentTransform().InverseTransformPosition(Visual->GetSocketLocation(TEXT("index_03_r")));
+			TestTrue(TEXT("Index straightens along the stock again"), Index.X > -23 && Index.Y > 2.3);
 			Visual->VisibilityBasedAnimTickOption = OriginalBodyTick;
 		}
 		Hunter.GetFirstPersonMesh()->VisibilityBasedAnimTickOption = OriginalTick;

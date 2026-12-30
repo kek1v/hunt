@@ -22,10 +22,16 @@ private:
 		int32 Wrist = INDEX_NONE;
 		FQuat PalmBasis = FQuat::Identity;
 		TArray<int32> Descendants;
-		TMap<int32, FQuat> FingerRotations;
+		struct FDigit
+		{
+			FQuat Grip = FQuat::Identity;
+			FQuat Open = FQuat::Identity;
+			FQuat Bolt = FQuat::Identity;
+		};
+		TMap<int32, FDigit> Fingers;
 	};
 	FArm Arms[2];
 	int32 SpineUpper = INDEX_NONE;
 	int32 NeckRoot = INDEX_NONE;
-	TArray<int32> FirstPersonHiddenBones;
+	TArray<int32> HeadChain;
 };

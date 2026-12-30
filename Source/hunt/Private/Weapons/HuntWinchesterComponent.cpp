@@ -20,7 +20,9 @@ namespace
 	// The GLB stores each pivot in the same model space, along -Y.
 	const FQuat AssetRotation = FRotator(0, 90, 0).Quaternion();
 	const FVector BoltAxis(-13.33, 0, 6.3);
-	const FVector Knob(-27.9, 2.7, 1.2);
+	const FVector Knob(-28.4, 2.95, 1.3);
+	// The wrist is measured from the knob centre in the closed pose.
+	const FVector BoltWristOffset(-4.9, 6.52, -2.36);
 
 	float Window(float T, float A, float B, float C, float D)
 	{
@@ -162,7 +164,8 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	StepPhase = FMath::Fmod(StepPhase + DeltaSeconds * Speed * (8.f + Sprint * 3.f), UE_TWO_PI);
 	const float Lift = Window(CycleTime, 0.19f, 0.34f, 0.69f, 0.83f);
 	const float Pull = Window(CycleTime, 0.34f, 0.49f, 0.54f, 0.69f);
-	Reach = Window(CycleTime, 0.02f, 0.19f, 0.83f, 1.f);
+	// Establish contact before the lift and hold it through the entire return stroke.
+	Reach = Window(CycleTime, 0.f, .19f, .83f, 1.f);
 	const FQuat Turn(FVector::ForwardVector, FMath::DegreesToRadians(65.f * Lift));
 	const FVector Slide(-8.2f * Pull, 0, 0);
 	BoltMotion = FTransform(Turn, BoltAxis - Turn.RotateVector(BoltAxis) + Slide);
@@ -175,12 +178,13 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	const float Lower = 1.f - GripWeight;
 	const float Bob = 0.22f * Speed * FMath::Sin(2.f * StepPhase);
 	const float Sway = 0.28f * Speed * FMath::Sin(StepPhase);
-	// Relaxed two-handed casual hunter carry: held comfortably forward and low-diagonal across the body
-	// so the optic/receiver sit well clear of the face and the walnut forend reads naturally in peripheral view.
+	// Roll the action into view while cycling. Ease the support arm more slowly
+	// than the right hand so the receiver settles as the bolt lifts.
+	const float Present = Window(CycleTime, 0.f, .31f, .69f, 1.f);
 	const FVector Ready(
-		46.5 + 1.5 * Reach - 1.5 * Sprint,
-		9.0 + Sway - 6.0 * Sprint,
-		-23.5 + Bob - 6.0 * Sprint);
+		46.5 + 5.5 * Present - 1.5 * Sprint,
+		9.0 + Sway - 6.0 * Sprint - 18.0 * Present,
+		-23.5 + Bob - 6.0 * Sprint + 4.5 * Present);
 	const FVector Offset = FMath::Lerp(Ready, FVector(33, 0, -10.58), Aim)
 		+ FVector(-3.8 * Kick, 0, 1.2 * Kick - Lower * 24);
 	// Use the same current control rotation as the pawn camera. GetBaseAimRotation
@@ -201,9 +205,9 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	}
 	bViewInitialized = !bThirdPerson;
 	const FRotator Carry(
-		4.2 * Kick + (-7.5 - 8.5 * Sprint + Bob + TurnLag.Y) * Free - 32.0 * Lower,
-		(-25.0 - 14.0 * Sprint + Sway + TurnLag.X) * Free,
-		(-11.0 - 4.0 * Sprint) * Free - 8.0 * Reach);
+		4.2 * Kick + (-7.5 - 8.5 * Sprint + Bob + TurnLag.Y - 3.5 * Present) * Free - 32.0 * Lower,
+		(-25.0 - 14.0 * Sprint + Sway + TurnLag.X - 4.0 * Present) * Free,
+		(-11.0 - 4.0 * Sprint - 19.0 * Present) * Free);
 	if (bThirdPerson)
 	{
 		View.Pitch = FMath::Clamp(View.Pitch, -48.0, 52.0);
@@ -241,7 +245,7 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 			43.5 + 1.5 * Reach - 2.0 * Sprint,
 			0.5 + Sway3P - 2.5 * Sprint + 4.0 * Reach,
 			-27.5 + Bob3P - 2.0 * Sprint + 5.0 * Reach);
-		const FVector Aim3P(43.5, 11.5, 1.5);
+		const FVector Aim3P(54.5, 13.5, 0.0);
 		const FVector Offset3P = FMath::Lerp(Ready3P, Aim3P, Aim)
 			+ FVector(-3.8 * Kick, 0.0, 1.2 * Kick - Lower * 22.0);
 		const FRotator Carry3P(
@@ -255,7 +259,10 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 			FMath::SmoothStep(0.0f, 0.65f, Aim),
 			RecentFireTimer > 0.f ? 1.0f : 0.0f);
 		const FQuat BaseRot = FQuat::Slerp(BodyRot, LocalView, FacingAlpha);
-		SetRelativeLocationAndRotation(ChestLocal + BaseRot.RotateVector(Offset3P), BaseRot * Carry3P.Quaternion());
+		// Pitch the raised rifle about shoulder height.
+		const FVector ShoulderLift(0, 0, 18.7 * Aim);
+		SetRelativeLocationAndRotation(ChestLocal + ShoulderLift + BaseRot.RotateVector(Offset3P),
+			BaseRot * Carry3P.Quaternion());
 	}
 	else
 	{
@@ -286,7 +293,12 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 
 FRotator UHuntWinchesterComponent::GripRotation(bool bRight)
 {
-	return bRight ? FRotator(10, -16, 0) : FRotator(10, 79, -88);
+	return bRight ? FRotator(10, -16, 0) : FRotator(-4, 54, -88);
+}
+
+FRotator UHuntWinchesterComponent::BoltGripRotation()
+{
+	return FRotator(10, -11, -3);
 }
 
 FTransform UHuntWinchesterComponent::GetWristTarget(bool bRight) const
@@ -294,12 +306,28 @@ FTransform UHuntWinchesterComponent::GetWristTarget(bool bRight) const
 	// Local X points along the palm, Z towards the index finger.
 	if (!bRight)
 	{
-		return FTransform(GripRotation(false), LeftWrist);
+		// As the forearm rises to shoulder height, roll the whole support hand
+		// about the fore-end. The fingers keep their contact with the wood.
+		const FVector SupportAxis(0, 0, 4.2);
+		const double Elevation = bThirdPerson ? GetAimAlpha() : 1.0;
+		const FQuat Cradle(FVector::ForwardVector, FMath::DegreesToRadians(23.0 * Elevation));
+		return FTransform(Cradle * GripRotation(false).Quaternion(),
+			SupportAxis + Cradle.RotateVector(LeftWrist - SupportAxis));
 	}
+	if (Reach <= 0.f)
+	{
+		return FTransform(GripRotation(true), RightWrist);
+	}
+
+	// Follow the knob and roll partway with the lever about
+	// the contact point, so the wrist stays relaxed while the fingers hold on.
 	const FVector Handle = BoltMotion.TransformPosition(Knob);
-	FVector Wrist = FMath::Lerp(RightWrist, Handle + FVector(-6.5, 3.7, -1.2), Reach);
-	Wrist.Y += 3.5 * FMath::Sin(UE_PI * Reach);
-	return FTransform(GripRotation(true) + FRotator(2, -4, 6) * Reach, Wrist);
+	const FQuat Roll = FQuat::Slerp(FQuat::Identity, BoltMotion.GetRotation(), .18);
+	const FVector Contact = Handle + Roll.RotateVector(BoltWristOffset);
+	const double Clearance = 4.0 * Reach * (1.0 - Reach);
+	const FVector Wrist = FMath::Lerp(RightWrist, Contact, Reach) + FVector(-2, 5.0, 1.4) * Clearance;
+	const FQuat Rotation = FQuat::Slerp(GripRotation(true).Quaternion(), Roll * BoltGripRotation().Quaternion(), Reach);
+	return FTransform(Rotation, Wrist);
 }
 
 void UHuntWinchesterComponent::Fire()

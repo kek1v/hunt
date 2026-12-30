@@ -22,15 +22,15 @@ void UHuntGripAnimInstance::NativeInitializeAnimation()
 	{
 		NeckRoot = Skeleton.FindBoneIndex(TEXT("head"));
 	}
-	FirstPersonHiddenBones.Reset();
+	HeadChain.Reset();
 	if (NeckRoot != INDEX_NONE)
 	{
-		FirstPersonHiddenBones.Add(NeckRoot);
+		HeadChain.Add(NeckRoot);
 		for (int32 Bone = NeckRoot + 1; Bone < Ref.Num(); ++Bone)
 		{
 			if (Skeleton.GetDepthBetweenBones(Bone, NeckRoot) > 0)
 			{
-				FirstPersonHiddenBones.Add(Bone);
+				HeadChain.Add(Bone);
 			}
 		}
 	}
@@ -74,10 +74,13 @@ void UHuntGripAnimInstance::NativeInitializeAnimation()
 				Arm.Descendants.Add(Bone);
 			}
 		}
-		// Rest directions in the rifle frame, from knuckle to tip. Convert once
-		// using the mesh's own phalanx axes; retain bone lengths and local twist.
+		// Author directions in rifle space, then cache local joint rotations.
+		// Only the right fingers need the intermediate open hand and bolt pinch.
+		using FDigit = FArm::FDigit;
 		const FQuat Palm = UHuntWinchesterComponent::GripRotation(Side != 0).Quaternion() * Arm.PalmBasis.Inverse();
-		auto PoseDigit = [&](const TCHAR* Name, FVector First, FVector Second, FVector Third)
+		const FQuat BoltPalm = UHuntWinchesterComponent::BoltGripRotation().Quaternion() * Arm.PalmBasis.Inverse();
+		auto PoseDigit = [&](const TCHAR* Name, FVector First, FVector Second, FVector Third,
+			FQuat FDigit::* Pose = &FDigit::Grip)
 		{
 			FQuat Chain = FQuat::Identity;
 			int32 Previous = INDEX_NONE;
@@ -89,8 +92,9 @@ void UHuntGripAnimInstance::NativeInitializeAnimation()
 				const int32 Parent = Skeleton.GetParentIndex(Bone);
 				if (J == 1)
 				{
-					Chain = Palm * RelativeToPalm(Parent).GetRotation();
-					if (Parent != Wrist) Arm.FingerRotations.Add(Parent, Ref[Parent].GetRotation());
+					if (Parent == INDEX_NONE) break;
+					Chain = (Pose == &FDigit::Bolt ? BoltPalm : Palm) * RelativeToPalm(Parent).GetRotation();
+					if (Parent != Wrist) Arm.Fingers.FindOrAdd(Parent).*Pose = Ref[Parent].GetRotation();
 				}
 				else if (Parent != Previous) break;
 				const int32 Next = J < 3 ? Find(*FString::Printf(TEXT("%s_0%d"), Name, J + 1)) : Bone;
@@ -98,18 +102,19 @@ void UHuntGripAnimInstance::NativeInitializeAnimation()
 				const FVector Axis = Ref[Next].GetLocation().GetSafeNormal();
 				const FQuat Rest = Chain * Ref[Bone].GetRotation();
 				const FQuat Desired = FQuat::FindBetweenNormals(Rest.RotateVector(Axis), Directions[J-1].GetSafeNormal()) * Rest;
-				Arm.FingerRotations.Add(Bone, Chain.Inverse() * Desired);
+				Arm.Fingers.FindOrAdd(Bone).*Pose = Chain.Inverse() * Desired;
 				Chain = Desired;
 				Previous = Bone;
 			}
 		};
 		if (Side == 0)
 		{
-			PoseDigit(TEXT("thumb"), {.66,.2,.8}, {1,.022,.33}, {1,.01,.06});
-			PoseDigit(TEXT("index"), {.5,.29,1}, {.5,-.2,1}, {.62,-.33,1});
-			PoseDigit(TEXT("middle"), {.4,.02,1}, {.46,-.13,1}, {.55,-.32,1});
-			PoseDigit(TEXT("ring"), {.30,0,1}, {.37,-.12,1}, {.45,-.29,1});
-			PoseDigit(TEXT("pinky"), {.18,.15,1}, {.28,-.08,1}, {.35,-.24,1});
+			// Cradle the fore-end on the palm. Keep the fingertips below the barrel.
+			PoseDigit(TEXT("thumb"), {1,.45,.9}, {1,.08,.56}, {1,.23,.08});
+			PoseDigit(TEXT("index"), {1,.94,.38}, {.86,.24,1}, {.57,-.4,1});
+			PoseDigit(TEXT("middle"), {.83,.48,.67}, {.40,-.17,1}, {.12,-.50,1});
+			PoseDigit(TEXT("ring"), {.67,.29,.64}, {.28,-.22,1}, {.06,-.51,1});
+			PoseDigit(TEXT("pinky"), {.49,.13,.41}, {.15,-.3,1}, {0,-.55,1});
 		}
 		else
 		{
@@ -118,6 +123,18 @@ void UHuntGripAnimInstance::NativeInitializeAnimation()
 			PoseDigit(TEXT("middle"), {.42,-1,-.68}, {-.13,-1,-.1}, {-.55,-1,.20});
 			PoseDigit(TEXT("ring"), {.21,-1,-.24}, {-.12,-1,-.15}, {-.48,-1,.34});
 			PoseDigit(TEXT("pinky"), {.04,-1,-.1}, {-.32,-1,-.05}, {-.65,-1,.48});
+
+			PoseDigit(TEXT("thumb"), {.57,-.46,1}, {.96,-.33,.7}, {1,-.21,.24}, &FDigit::Open);
+			PoseDigit(TEXT("index"), {1,-.16,.09}, {1,-.42,-.14}, {.88,-.64,-.22}, &FDigit::Open);
+			PoseDigit(TEXT("middle"), {1,-.32,-.14}, {.88,-.73,-.28}, {.57,-1,-.35}, &FDigit::Open);
+			PoseDigit(TEXT("ring"), {1,-.37,-.25}, {.72,-.92,-.33}, {.41,-1,-.35}, &FDigit::Open);
+			PoseDigit(TEXT("pinky"), {.81,-.42,-.36}, {.55,-1,-.42}, {.23,-1,-.35}, &FDigit::Open);
+
+			PoseDigit(TEXT("thumb"), {-.18,-.92,1}, {1,-.16,.16}, {.50,-.14,-1}, &FDigit::Bolt);
+			PoseDigit(TEXT("index"), {-.27,-1,-.35}, {-.14,-.38,-1}, {-1,.2,-.32}, &FDigit::Bolt);
+			PoseDigit(TEXT("middle"), {-.62,-1,-.76}, {-1,-.55,-.33}, {-1,.55,-.18}, &FDigit::Bolt);
+			PoseDigit(TEXT("ring"), {-.56,-1,-.74}, {-1,-.45,-.28}, {-1,.65,-.22}, &FDigit::Bolt);
+			PoseDigit(TEXT("pinky"), {-.51,-1,-.90}, {-1,-.4,-.42}, {-1,.83,-.23}, &FDigit::Bolt);
 		}
 	}
 }
@@ -153,12 +170,12 @@ void UHuntGripAnimInstance::NativePostEvaluateAnimation()
 			// clears the chest jacket cleanly without affecting stance height or 3P visual mesh.
 			Pose[SpineUpper].AddToTranslation(RootRot.RotateVector(FVector(0.0, -3.5, 0.0)));
 		}
-		if (!FirstPersonHiddenBones.IsEmpty())
+		if (!HeadChain.IsEmpty())
 		{
 			const FVector Anchor = Pose.IsValidIndex(SpineUpper)
 				? Pose[SpineUpper].GetLocation() + RootRot.RotateVector(FVector(0.0, -8.0, -6.0))
-				: Pose[FirstPersonHiddenBones[0]].GetLocation();
-			for (const int32 HiddenBone : FirstPersonHiddenBones)
+				: Pose[HeadChain[0]].GetLocation();
+			for (const int32 HiddenBone : HeadChain)
 			{
 				if (Pose.IsValidIndex(HiddenBone))
 				{
@@ -179,6 +196,27 @@ void UHuntGripAnimInstance::NativePostEvaluateAnimation()
 	const FTransform WeaponToMesh = Weapon->GetComponentTransform().GetRelativeTransform(Mesh->GetComponentTransform());
 	const float Weight = Weapon->GetGripWeight();
 
+	// Move the cheek toward the comb in third person. Rotate the neck chain
+	// as a unit, preserving the animation and the internal facial pose.
+	const float Aim = Weapon->GetAimAlpha() * Weight;
+	if (!bIsFirstPersonMesh && Hunter->IsThirdPersonEnabled() && Aim > 0.f && Pose.IsValidIndex(NeckRoot))
+	{
+		const FVector Pivot = Pose[NeckRoot].GetLocation();
+		const FQuat Basis = WeaponToMesh.GetRotation();
+		// Locomotion already supplies part of the look pitch.
+		const double Pitch = FMath::Clamp(Weapon->GetComponentRotation().Pitch, -48., 52.);
+		const FRotator HeadOffset((-10.0 + .5 * Pitch) * Aim, 2.0 * Aim, 14.0 * Aim);
+		const FQuat Lean = Basis * HeadOffset.Quaternion() * Basis.Inverse();
+		for (const int32 Bone : HeadChain)
+		{
+			if (Pose.IsValidIndex(Bone))
+			{
+				Pose[Bone].SetLocation(Pivot + Lean.RotateVector(Pose[Bone].GetLocation() - Pivot));
+				Pose[Bone].SetRotation(Lean * Pose[Bone].GetRotation());
+			}
+		}
+	}
+
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		const FArm& Arm = Arms[Side];
@@ -197,22 +235,56 @@ void UHuntGripAnimInstance::NativePostEvaluateAnimation()
 		FTransform Lower = Pose[Arm.Elbow];
 		FTransform Hand = Pose[Arm.Wrist];
 		const FTransform Goal = Weapon->GetWristTarget(Side != 0) * WeaponToMesh;
-		// Keep 3P elbow pole vectors grounded in animated torso space (+X left, -X right, -Y back, -Z down)
-		// rotated by root bone orientation so OffsetRootBone pivots and low-ready carry keep natural elbows.
-		const FVector Pole = Hunter->IsThirdPersonEnabled()
-			? Upper.GetLocation() + RootRot.RotateVector(FVector(Side ? -36.0 : 30.0, -24.0, -68.0))
-			: Upper.GetLocation() + WeaponToMesh.TransformVectorNoScale(FVector(-20, Side ? 42 : -34, -70));
-		AnimationCore::SolveTwoBoneIK(Upper, Lower, Hand, Pole, Goal.GetLocation(), false, 1.0, 1.0);
+		// Tuck the support elbow under the fore-end and keep the right sleeve clear of the stock.
+		const FVector BodyPole = Side
+			? FMath::Lerp(FVector(-60, -2, -53), FVector(-48, -55, -35), Aim)
+			: FMath::Lerp(FVector(14, -12, -85), FVector(52, -12, -63), Aim);
+		const FVector Pole = Upper.GetLocation() + (Hunter->IsThirdPersonEnabled()
+			? RootRot.RotateVector(BodyPole)
+			: WeaponToMesh.TransformVectorNoScale(Side ? FVector(-55, 22, -38) : FVector(-20, -34, -70)));
+		if (!Side && Hunter->IsThirdPersonEnabled() && Aim > 0.f)
+		{
+			// Follow elevated sights with the shoulder before the support elbow locks.
+			// Pass the original bone lengths explicitly when moving the IK root.
+			const double Humerus = FVector::Dist(Upper.GetLocation(), Lower.GetLocation());
+			const double Forearm = FVector::Dist(Lower.GetLocation(), Hand.GetLocation());
+			const FVector ToGrip = Goal.GetLocation() - Upper.GetLocation();
+			const double Protract = FMath::Clamp(ToGrip.Size() - Humerus - Forearm + 3., 0., 14. * Aim);
+			Upper.AddToTranslation(ToGrip.GetSafeNormal() * Protract);
+			AnimationCore::SolveTwoBoneIK(Upper, Lower, Hand, Pole, Goal.GetLocation(), Humerus, Forearm, false, 1., 1.);
+		}
+		else
+		{
+			AnimationCore::SolveTwoBoneIK(Upper, Lower, Hand, Pole, Goal.GetLocation(), false, 1., 1.);
+		}
 		Hand.SetRotation(Goal.GetRotation() * Arm.PalmBasis.Inverse());
+
+		// TwoBoneIK only aims the forearm. Match its roll to the palm using
+		// the mesh's bind orientation, otherwise the glove twists at the cuff.
+		const FTransform& BindHand = Skeleton.GetRefBonePose()[Arm.Wrist];
+		const FQuat Aligned = Hand.GetRotation() * BindHand.GetRotation().Inverse();
+		const FVector From = Aligned.RotateVector(BindHand.GetLocation().GetSafeNormal());
+		const FVector To = (Hand.GetLocation() - Lower.GetLocation()).GetSafeNormal();
+		Lower.SetRotation(FQuat::FindBetweenNormals(From, To) * Aligned);
+
 		Pose[Arm.Shoulder].BlendWith(Upper, Weight);
 		Pose[Arm.Elbow].BlendWith(Lower, Weight);
 		Pose[Arm.Wrist].BlendWith(Hand, Weight);
+		const float Reach = Side ? Weapon->GetBoltReach() : 0.f;
+		const float Release = FMath::SmoothStep(0.f, .48f, Reach);
+		const float Pinch = FMath::SmoothStep(.48f, .92f, Reach);
 		for (const int32 Bone : Arm.Descendants)
 		{
 			FTransform Child = Local[Bone];
-			if (const FQuat* Curl = Arm.FingerRotations.Find(Bone))
+			if (const FArm::FDigit* Digit = Arm.Fingers.Find(Bone))
 			{
-				Child.SetRotation(FQuat::Slerp(Child.GetRotation(), *Curl, Weight));
+				FQuat Curl = Digit->Grip;
+				if (Reach > 0.f)
+				{
+					Curl = Pinch > 0.f ? FQuat::Slerp(Digit->Open, Digit->Bolt, Pinch)
+						: FQuat::Slerp(Digit->Grip, Digit->Open, Release);
+				}
+				Child.SetRotation(FQuat::Slerp(Child.GetRotation(), Curl, Weight));
 			}
 			Pose[Bone] = Child * Pose[Skeleton.GetParentIndex(Bone)];
 		}
