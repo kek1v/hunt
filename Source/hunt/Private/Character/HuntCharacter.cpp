@@ -3,6 +3,7 @@
 #include "Character/HuntCharacter.h"
 #include "Camera/CameraComponent.h"
 #include "Weapons/HuntWinchesterComponent.h"
+#include "Weapons/HuntGripAnimInstance.h"
 #include "Camera/CameraTypes.h"
 #include "Character/HuntClimbComponent.h"
 #include "Character/HuntFootPlacementComponent.h"
@@ -96,22 +97,22 @@ AHuntCharacter::AHuntCharacter()
 	MotionWarpingComponent = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarpingComponent"));
 	ClimbComponent = CreateDefaultSubobject<UHuntClimbComponent>(TEXT("ClimbComponent"));
 
-	// Grounded hunting locomotion defaults calibrated to GASP mocap speeds (Walk 200, Run 500, Crouch 180-234 cm/s).
-	WalkProfile.MaxSpeed = 200.0f;
-	WalkProfile.MaxAcceleration = 950.0f;
-	WalkProfile.BrakingDeceleration = 1200.0f;
-	WalkProfile.GroundFriction = 6.5f;
-	WalkProfile.BrakingFriction = 4.5f;
-	WalkProfile.BobAmplitude = 1.2f;
-	WalkProfile.BobFrequency = 6.5f;
+	// Grounded hunting locomotion defaults calibrated to a soft, calm walk (150 cm/s) and athletic run (490 cm/s).
+	WalkProfile.MaxSpeed = 150.0f;
+	WalkProfile.MaxAcceleration = 620.0f;
+	WalkProfile.BrakingDeceleration = 820.0f;
+	WalkProfile.GroundFriction = 5.8f;
+	WalkProfile.BrakingFriction = 4.0f;
+	WalkProfile.BobAmplitude = 0.65f;
+	WalkProfile.BobFrequency = 4.8f;
 
-	QuietWalkProfile.MaxSpeed = 155.0f;
-	QuietWalkProfile.MaxAcceleration = 700.0f;
-	QuietWalkProfile.BrakingDeceleration = 1100.0f;
-	QuietWalkProfile.GroundFriction = 7.0f;
-	QuietWalkProfile.BrakingFriction = 5.0f;
-	QuietWalkProfile.BobAmplitude = 0.6f;
-	QuietWalkProfile.BobFrequency = 4.8f;
+	QuietWalkProfile.MaxSpeed = 115.0f;
+	QuietWalkProfile.MaxAcceleration = 520.0f;
+	QuietWalkProfile.BrakingDeceleration = 780.0f;
+	QuietWalkProfile.GroundFriction = 6.2f;
+	QuietWalkProfile.BrakingFriction = 4.5f;
+	QuietWalkProfile.BobAmplitude = 0.35f;
+	QuietWalkProfile.BobFrequency = 4.0f;
 
 	SprintProfile.MaxSpeed = 490.0f;
 	SprintProfile.MaxAcceleration = 1150.0f;
@@ -139,6 +140,7 @@ AHuntCharacter::AHuntCharacter()
 		MoveComp->BrakingFrictionFactor = 1.0f;
 		MoveComp->bOrientRotationToMovement = false;
 		MoveComp->bUseControllerDesiredRotation = false;
+		MoveComp->bAllowPhysicsRotationDuringAnimRootMotion = true;
 		MoveComp->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
 		MoveComp->bEnablePhysicsInteraction = true;
 		MoveComp->bPushForceScaledToMass = false;
@@ -208,6 +210,19 @@ void AHuntCharacter::BeginPlay()
 		ThirdPersonCameraComponent->SetFieldOfView(ThirdPersonFOV);
 	}
 	ApplyCameraPerspective();
+
+	// Both grip passes need this frame's rifle transform and locomotion pose.
+	if (USkeletalMeshComponent* SourceMesh = GetMesh())
+	{
+		for (USkeletalMeshComponent* Visual : TInlineComponentArray<USkeletalMeshComponent*>(this))
+		{
+			if (Visual != SourceMesh && (Visual == FirstPersonMesh || Cast<UHuntGripAnimInstance>(Visual->GetAnimInstance())))
+			{
+				Visual->AddTickPrerequisiteActor(this);
+				Visual->AddTickPrerequisiteComponent(SourceMesh);
+			}
+		}
+	}
 
 	ApplyMovementDefaultsImmediate();
 	LastBroadcastGait = GetCurrentGait();
@@ -376,6 +391,10 @@ void AHuntCharacter::ApplyLookInput(const FVector2D& InLookAxisVector)
 void AHuntCharacter::StartJumpInput()
 {
 	bIsJumpHeld = true;
+	if (ClimbComponent)
+	{
+		ClimbComponent->NotifyJumpInputChanged(true);
+	}
 
 	if (CurrentWaterState == EHuntWaterState::Swimming)
 	{
@@ -425,6 +444,10 @@ void AHuntCharacter::StartJumpInput()
 void AHuntCharacter::StopJumpInput()
 {
 	bIsJumpHeld = false;
+	if (ClimbComponent)
+	{
+		ClimbComponent->NotifyJumpInputChanged(false);
+	}
 	StopJumping();
 }
 
@@ -470,6 +493,23 @@ bool AHuntCharacter::IsClimbing() const
 	return ClimbComponent && ClimbComponent->IsClimbing();
 }
 
+bool AHuntCharacter::IsMovingForRotationMode() const
+{
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp)
+	{
+		return false;
+	}
+
+	const FVector Accel2D(MoveComp->GetCurrentAcceleration().X, MoveComp->GetCurrentAcceleration().Y, 0.0);
+	if (Accel2D.SizeSquared() > 1.0)
+	{
+		return true;
+	}
+
+	return GetVelocity().Size2D() > 15.0;
+}
+
 bool AHuntCharacter::WantsToStrafeForAnimation() const
 {
 	if (!bIsThirdPerson)
@@ -482,17 +522,36 @@ bool AHuntCharacter::WantsToStrafeForAnimation() const
 		return true;
 	}
 
+	// While standing still on the ground in 3P, keep Strafe active so GASP turns the head first via
+	// AimOffset and then triggers mocap Turn-in-Place for the torso/feet once camera yaw exceeds threshold.
+	if (!IsMovingForRotationMode() && !IsClimbing() && CurrentWaterState != EHuntWaterState::Swimming)
+	{
+		if (const UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+		{
+			if (MoveComp->IsMovingOnGround())
+			{
+				return true;
+			}
+		}
+	}
+
 	return false;
 }
 
 bool AHuntCharacter::WantsToAimForAnimation() const
 {
-	if (Winchester && (Winchester->IsAimHeld() || Winchester->GetAimAlpha() > 0.05f))
+	if (!bIsThirdPerson)
 	{
 		return true;
 	}
 
-	return !bIsThirdPerson;
+	if (Winchester && (Winchester->IsAimHeld() || Winchester->GetAimAlpha() > 0.05f || Winchester->HasRecentFireIntent()))
+	{
+		return true;
+	}
+
+	// Allow GASP ShouldTurnInPlace while standing idle in 3P so the torso follows promptly after the head turns.
+	return WantsToStrafeForAnimation();
 }
 
 bool AHuntCharacter::WantsToWalkForAnimation() const
@@ -542,15 +601,84 @@ void AHuntCharacter::UpdateRotationMode()
 {
 	if (IsClimbing() || (ClimbComponent && ClimbComponent->IsBlendingPostClimbYaw()))
 	{
+		bIsTurningInPlace3P = false;
 		return;
 	}
 
 	const bool bShouldStrafe = WantsToStrafeForAnimation();
-	bUseControllerRotationYaw = bShouldStrafe;
+	const bool bIsAimingOrFiring = Winchester && (Winchester->IsAimHeld() || Winchester->GetAimAlpha() > 0.05f || Winchester->HasRecentFireIntent());
+	const bool bIsMoving = IsMovingForRotationMode();
+
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 	{
-		MoveComp->bOrientRotationToMovement = !bShouldStrafe;
-		MoveComp->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
+		MoveComp->bAllowPhysicsRotationDuringAnimRootMotion = true;
+
+		if (!bIsThirdPerson)
+		{
+			// 1P requires zero-latency yaw alignment with the controller camera.
+			bIsTurningInPlace3P = false;
+			bUseControllerRotationYaw = true;
+			MoveComp->bOrientRotationToMovement = false;
+			MoveComp->bUseControllerDesiredRotation = false;
+			MoveComp->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
+		}
+		else if (bShouldStrafe)
+		{
+			bUseControllerRotationYaw = false;
+			MoveComp->bOrientRotationToMovement = false;
+
+			if (bIsMoving)
+			{
+				// Moving while aiming in 3P: smoothly turn capsule toward camera while strafing.
+				bIsTurningInPlace3P = false;
+				MoveComp->bUseControllerDesiredRotation = true;
+				MoveComp->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
+			}
+			else
+			{
+				// Standing in 3P: head turns first via AimOffset inside the deadzone while feet stay planted.
+				// Once camera yaw exceeds the deadzone, latch bIsTurningInPlace3P until the torso fully aligns.
+				double BodyWorldYaw = GetActorRotation().Yaw;
+				if (const USkeletalMeshComponent* SourceMesh = GetMesh())
+				{
+					if (SourceMesh->DoesSocketExist(TEXT("root")))
+					{
+						const FQuat RootWorld = SourceMesh->GetSocketQuaternion(TEXT("root"))
+							* FRotator(0.0, 90.0, 0.0).Quaternion();
+						BodyWorldYaw = RootWorld.Rotator().Yaw;
+					}
+				}
+				const double ControlYaw = GetControlRotation().Yaw;
+				const double AbsYawDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(BodyWorldYaw, ControlYaw));
+				const double StartTurnThreshold = bIsAimingOrFiring ? 22.0 : 38.0;
+				constexpr double FinishTurnThreshold = 6.0;
+
+				if (!bIsTurningInPlace3P && AbsYawDelta > StartTurnThreshold)
+				{
+					bIsTurningInPlace3P = true;
+				}
+				else if (bIsTurningInPlace3P && AbsYawDelta < FinishTurnThreshold)
+				{
+					bIsTurningInPlace3P = false;
+				}
+
+				MoveComp->bUseControllerDesiredRotation = bIsTurningInPlace3P;
+				MoveComp->RotationRate = FRotator(0.0f, bIsAimingOrFiring ? 480.0f : 360.0f, 0.0f);
+			}
+		}
+		else
+		{
+			bIsTurningInPlace3P = false;
+			bUseControllerRotationYaw = false;
+			MoveComp->bOrientRotationToMovement = true;
+			MoveComp->bUseControllerDesiredRotation = false;
+			MoveComp->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
+		}
+	}
+	else
+	{
+		bIsTurningInPlace3P = false;
+		bUseControllerRotationYaw = !bIsThirdPerson && bShouldStrafe;
 	}
 }
 
@@ -1028,29 +1156,41 @@ void AHuntCharacter::UpdateWaterRippleMPC(float InWorldTimeSeconds)
 		return;
 	}
 
-	UWorld* World = GetWorld();
-	if (!World)
+	const bool bIsWet = (CurrentWaterState != EHuntWaterState::Dry);
+	if (!bIsWet && !bWaterRippleMPCActive)
 	{
 		return;
 	}
 
-	UMaterialParameterCollectionInstance* MPCInst = World->GetParameterCollectionInstance(WaterRippleMPC);
+	UMaterialParameterCollectionInstance* MPCInst = CachedWaterRippleMPCInst.Get();
+	if (!MPCInst)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			MPCInst = World->GetParameterCollectionInstance(WaterRippleMPC);
+			CachedWaterRippleMPCInst = MPCInst;
+		}
+	}
 	if (!MPCInst)
 	{
 		return;
 	}
 
+	static const FName PlayerWaterPosName(TEXT("PlayerWaterPos"));
+	static const FName PlayerWaterVelName(TEXT("PlayerWaterVel"));
+
+	bWaterRippleMPCActive = bIsWet;
 	const FVector ActorLoc = GetActorLocation();
-	const FVector Vel = GetVelocity();
-	const float ImmersionAlpha = CurrentWaterState == EHuntWaterState::Dry
-		? 0.0f
-		: FMath::Clamp(CurrentWaterDepth / 60.0f, 0.25f, 1.0f);
+	const FVector Vel = bIsWet ? GetVelocity() : FVector::ZeroVector;
+	const float ImmersionAlpha = bIsWet
+		? FMath::Clamp(CurrentWaterDepth / 60.0f, 0.25f, 1.0f)
+		: 0.0f;
 
 	MPCInst->SetVectorParameterValue(
-		FName(TEXT("PlayerWaterPos")),
+		PlayerWaterPosName,
 		FLinearColor(static_cast<float>(ActorLoc.X), static_cast<float>(ActorLoc.Y), CurrentWaterSurfaceZ, ImmersionAlpha));
 	MPCInst->SetVectorParameterValue(
-		FName(TEXT("PlayerWaterVel")),
+		PlayerWaterVelName,
 		FLinearColor(static_cast<float>(Vel.X), static_cast<float>(Vel.Y), static_cast<float>(Vel.Size2D()), InWorldTimeSeconds));
 }
 

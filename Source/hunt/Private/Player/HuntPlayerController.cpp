@@ -3,6 +3,7 @@
 #include "Player/HuntPlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Character/HuntCharacter.h"
+#include "Core/HuntGameUserSettings.h"
 #include "Weapons/HuntWinchesterComponent.h"
 #include "Debug/HuntDebugSettings.h"
 #include "Debug/HuntLogChannels.h"
@@ -28,6 +29,10 @@ void AHuntPlayerController::BeginPlay()
 	}
 
 	ApplyCameraPitchLimits();
+	if (const UHuntGameUserSettings* HuntSettings = UHuntGameUserSettings::GetHuntGameUserSettings())
+	{
+		HuntSettings->ApplyCustomRenderCVars();
+	}
 	PossessedHuntCharacter = Cast<AHuntCharacter>(GetPawn());
 
 	if (DefaultMappingContext)
@@ -323,14 +328,26 @@ void AHuntPlayerController::HandleMoveInput(const FInputActionValue& InInputActi
 	}
 }
 
+float AHuntPlayerController::GetEffectiveLookSensitivity(float InAimAlpha) const
+{
+	const UHuntGameUserSettings* Settings = UHuntGameUserSettings::GetHuntGameUserSettings();
+	const float HipSensitivity = Settings ? Settings->GetMouseSensitivity() : UHuntGameUserSettings::DefaultMouseSensitivity;
+	const float AimSensitivity = Settings ? Settings->GetAimMouseSensitivity() : UHuntGameUserSettings::DefaultMouseSensitivity;
+	return FMath::Lerp(HipSensitivity, AimSensitivity, FMath::Clamp(InAimAlpha, 0.0f, 1.0f));
+}
+
 void AHuntPlayerController::HandleLookInput(const FInputActionValue& InInputActionValue)
 {
 	if (AHuntCharacter* HuntChar = ResolveControlledHuntCharacter())
 	{
 		const FVector2D RawLook = InInputActionValue.Get<FVector2D>();
 		const double PitchSign = bInvertLookY ? -1.0 : 1.0;
+		const UHuntWinchesterComponent* Winchester = HuntChar->GetWinchester();
+		const float AimAlpha = Winchester ? Winchester->GetAimAlpha() : 0.0f;
+		const float WeaponLookScale = Winchester ? Winchester->GetLookScale() : 1.0f;
+		const float UserSensitivity = GetEffectiveLookSensitivity(AimAlpha);
 		const FVector2D ScaledLook(RawLook.X * LookYawScale, RawLook.Y * LookPitchScale * PitchSign);
-		HuntChar->ApplyLookInput(ScaledLook * HuntChar->GetWinchester()->GetLookScale());
+		HuntChar->ApplyLookInput(ScaledLook * UserSensitivity * WeaponLookScale);
 	}
 }
 

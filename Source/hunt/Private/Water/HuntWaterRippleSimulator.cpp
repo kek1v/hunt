@@ -44,7 +44,35 @@ void AHuntWaterRippleSimulator::BeginPlay()
 	}
 
 	bHasInitializedCenter = false;
+	bSimulationSleeping = true;
+	IdleRippleTimeRemaining = 0.0f;
 	CurrentRTIndex = 0;
+
+	if (HeightRTs[0])
+	{
+		static const FName RippleHeightRTName(TEXT("RippleHeightRT"));
+		for (UMaterialInstanceDynamic* SurfaceMID : WaterSurfaceMIDs)
+		{
+			if (SurfaceMID)
+			{
+				SurfaceMID->SetTextureParameterValue(RippleHeightRTName, HeightRTs[0]);
+			}
+		}
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		if (WaterMPC)
+		{
+			CachedWaterMPCInst = World->GetParameterCollectionInstance(WaterMPC);
+			if (UMaterialParameterCollectionInstance* MPCInst = CachedWaterMPCInst.Get())
+			{
+				MPCInst->SetVectorParameterValue(
+					FName(TEXT("RippleSimParams")),
+					FLinearColor(0.0f, 0.0f, FMath::Max(500.0f, SimulationWorldSize), 0.0f));
+			}
+		}
+	}
 }
 
 void AHuntWaterRippleSimulator::InitializeRenderTargets()
@@ -133,8 +161,46 @@ void AHuntWaterRippleSimulator::Tick(float InDeltaSeconds)
 	SnappedCenterXY = NewCenterXY;
 
 	UHuntWaterSubsystem* WaterSubsystem = World->GetSubsystem<UHuntWaterSubsystem>();
-	FVector2D FlowUVOffset = FVector2D::ZeroVector;
 	TArray<FHuntWaterDisturber> FrameDisturbers;
+	if (WaterSubsystem)
+	{
+		WaterSubsystem->ConsumeFrameDisturbers(FrameDisturbers);
+	}
+
+	if (!FrameDisturbers.IsEmpty())
+	{
+		bSimulationSleeping = false;
+		IdleRippleTimeRemaining = 4.5f;
+	}
+	else if (bSimulationSleeping)
+	{
+		return;
+	}
+	else
+	{
+		IdleRippleTimeRemaining -= InDeltaSeconds;
+		if (IdleRippleTimeRemaining <= 0.0f)
+		{
+			bSimulationSleeping = true;
+			bHasInitializedCenter = false;
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				if (HeightRTs[Index])
+				{
+					UKismetRenderingLibrary::ClearRenderTarget2D(World, HeightRTs[Index], FLinearColor::Black);
+				}
+			}
+			if (UMaterialParameterCollectionInstance* MPCInst = CachedWaterMPCInst.Get())
+			{
+				MPCInst->SetVectorParameterValue(
+					FName(TEXT("RippleSimParams")),
+					FLinearColor(static_cast<float>(SnappedCenterXY.X), static_cast<float>(SnappedCenterXY.Y), WorldSize, 0.0f));
+			}
+			return;
+		}
+	}
+
+	FVector2D FlowUVOffset = FVector2D::ZeroVector;
 	if (WaterSubsystem)
 	{
 		FHuntWaterQueryResult CenterQuery;
@@ -144,16 +210,18 @@ void AHuntWaterRippleSimulator::Tick(float InDeltaSeconds)
 			FlowUVOffset.X = (CenterQuery.FlowVelocity.X * ClampedDt * FlowAdvectionScale) / WorldSize;
 			FlowUVOffset.Y = (CenterQuery.FlowVelocity.Y * ClampedDt * FlowAdvectionScale) / WorldSize;
 		}
-		WaterSubsystem->ConsumeFrameDisturbers(FrameDisturbers);
 	}
 
 	// Keep up to 4 closest disturbers to the snapped center.
-	FrameDisturbers.Sort([this](const FHuntWaterDisturber& A, const FHuntWaterDisturber& B)
+	if (FrameDisturbers.Num() > 1)
 	{
-		const double DistASq = FVector2D::DistSquared(FVector2D(A.WorldLocation.X, A.WorldLocation.Y), SnappedCenterXY);
-		const double DistBSq = FVector2D::DistSquared(FVector2D(B.WorldLocation.X, B.WorldLocation.Y), SnappedCenterXY);
-		return DistASq < DistBSq;
-	});
+		FrameDisturbers.Sort([this](const FHuntWaterDisturber& A, const FHuntWaterDisturber& B)
+		{
+			const double DistASq = FVector2D::DistSquared(FVector2D(A.WorldLocation.X, A.WorldLocation.Y), SnappedCenterXY);
+			const double DistBSq = FVector2D::DistSquared(FVector2D(B.WorldLocation.X, B.WorldLocation.Y), SnappedCenterXY);
+			return DistASq < DistBSq;
+		});
+	}
 
 	UTextureRenderTarget2D* PrevRT = HeightRTs[CurrentRTIndex];
 	UTextureRenderTarget2D* CurrRT = HeightRTs[(CurrentRTIndex + 1) % 3];
@@ -206,7 +274,13 @@ void AHuntWaterRippleSimulator::Tick(float InDeltaSeconds)
 
 	if (WaterMPC)
 	{
-		if (UMaterialParameterCollectionInstance* MPCInst = World->GetParameterCollectionInstance(WaterMPC))
+		UMaterialParameterCollectionInstance* MPCInst = CachedWaterMPCInst.Get();
+		if (!MPCInst)
+		{
+			MPCInst = World->GetParameterCollectionInstance(WaterMPC);
+			CachedWaterMPCInst = MPCInst;
+		}
+		if (MPCInst)
 		{
 			MPCInst->SetVectorParameterValue(
 				FName(TEXT("RippleSimParams")),

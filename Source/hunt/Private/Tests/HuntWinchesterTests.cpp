@@ -1,13 +1,17 @@
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
 #include "Character/HuntCharacter.h"
+#include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "UnrealClient.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputKeyEventArgs.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Player/HuntPlayerController.h"
 #include "Weapons/HuntGripAnimInstance.h"
@@ -35,11 +39,21 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 	}
 	TestNotNull(TEXT("Scope HUD installed"), Cast<AHuntScopeHUD>(PC->GetHUD()));
 	UHuntWinchesterComponent* Rifle = Character->GetWinchester();
-	TestEqual(TEXT("Six attached rifle parts"), Rifle->GetNumChildrenComponents(), 6);
+	const FName ExpectedParts[] = { TEXT("SM_FieldRifle"), TEXT("SM_FieldBolt"), TEXT("SM_FieldSlide") };
+	TestEqual(TEXT("Three attached Field 01 parts"), Rifle->GetNumChildrenComponents(), int32(UE_ARRAY_COUNT(ExpectedParts)));
+	int32 PartIndex = 0;
 	for (USceneComponent* Part : Rifle->GetAttachChildren())
 	{
 		const UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Part);
-		TestTrue(TEXT("Part has a mesh and no gameplay collision"), Mesh && Mesh->GetStaticMesh() && !Mesh->IsCollisionEnabled());
+		if (!TestTrue(TEXT("Part has a mesh and no gameplay collision"), Mesh && Mesh->GetStaticMesh() && !Mesh->IsCollisionEnabled()))
+		{
+			return false;
+		}
+		if (PartIndex < int32(UE_ARRAY_COUNT(ExpectedParts)))
+		{
+			TestEqual(TEXT("Field 01 animation order"), Mesh->GetStaticMesh()->GetFName(), ExpectedParts[PartIndex++]);
+		}
+		TestTrue(TEXT("Shared Field 01 material"), Mesh->GetMaterial(0) && Mesh->GetMaterial(0)->GetFName() == TEXT("M_FieldRifle"));
 	}
 	USkeletalMeshComponent* FP = Character->GetFirstPersonMesh();
 	USkeletalMeshComponent* Body = nullptr;
@@ -76,6 +90,15 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 				AddError(TEXT("Player lost during weapon test"));
 			}
 		}, Delay));
+	};
+	const bool bScreens = FParse::Param(FCommandLine::Get(), TEXT("HuntRifleScreens"));
+	const auto Capture = [bScreens](const FString& Name)
+	{
+		if (bScreens)
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(
+				FPaths::ProjectSavedDir() / TEXT("Screenshots/FieldRifle") / (Name + TEXT(".png"))), false, false);
+		}
 	};
 	const auto Key = [](AHuntCharacter& Hunter, FKey Button, EInputEvent Event)
 	{
@@ -114,10 +137,10 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 	};
 	const auto CheckBoltGrip = [this](USkeletalMeshComponent& Mesh, UHuntWinchesterComponent& Gun)
 	{
-		const USceneComponent* Bolt = Gun.GetChildComponent(3);
+		const USceneComponent* Bolt = Gun.GetChildComponent(1);
 		if (!TestNotNull(TEXT("Moving bolt mesh"), Bolt)) return;
 		// Measure against the rendered mesh in its imported space, independently of the wrist target.
-		const FVector Knob = Bolt->GetComponentTransform().TransformPosition(FVector(2.95, 28.4, 1.3));
+		const FVector Knob = Bolt->GetComponentTransform().TransformPosition(FVector(-28.91, 4.37, 1.96));
 		TestTrue(TEXT("Fingers closed on moving handle"), Gun.GetBoltReach() > .99f);
 		TestTrue(TEXT("Index hooks under knob"), FVector::Dist(Mesh.GetSocketLocation(TEXT("index_03_r")), Knob) < 3.);
 		TestTrue(TEXT("Thumb opposes index"), FVector::Dist(Mesh.GetSocketLocation(TEXT("thumb_03_r")), Knob) < 5.);
@@ -143,7 +166,7 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 			}
 		});
 	}
-	Step(0.6f, [this, Key, CheckHands, CheckSupport, Pivot](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	Step(0.6f, [this, CheckHands, CheckSupport, Pivot, Capture](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
 		TestTrue(TEXT("Ready on ground"), Hunter.GetCharacterMovement()->IsMovingOnGround() && Gun.GetGripWeight() >= 1.f);
 		TestTrue(TEXT("Visible at rest"), Gun.GetChildComponent(0) && Gun.GetChildComponent(0)->IsVisible());
@@ -159,9 +182,14 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 			const bool bThumb = Joint == TEXT("thumb_02_l");
 			TestTrue(*FString::Printf(TEXT("%s outside the stock"), *Joint.ToString()), (bThumb ? -Local.Y : Local.Y) > 2.3);
 		}
+		Capture(TEXT("Ready"));
+	});
+	// Screenshot readback can consume a full latent delay. Start each input on a new tick.
+	Step(.05f, [Key](AHuntCharacter& Hunter, UHuntWinchesterComponent&)
+	{
 		Key(Hunter, EKeys::RightMouseButton, IE_Pressed);
 	});
-	Step(0.6f, [this, Key](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	Step(0.6f, [this, Capture](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
 		TestTrue(TEXT("Hold to aim"), Gun.IsThroughScope() && Gun.GetLookScale() < 1.f);
 		TestFalse(TEXT("No first-person arms in the lens"), Hunter.GetFirstPersonMesh()->IsVisible());
@@ -169,22 +197,27 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 		Hunter.CalcCamera(0.f, View);
 		TestTrue(TEXT("Scoped FOV"), View.FOV < 40.f);
 		TestTrue(TEXT("Scope axis centred"), View.Rotation.Vector().Equals(Gun.GetForwardVector(), 0.001));
+		Capture(TEXT("Scope"));
+	});
+	Step(.05f, [Key](AHuntCharacter& Hunter, UHuntWinchesterComponent&)
+	{
 		Key(Hunter, EKeys::R, IE_Pressed);
 	});
-	Step(0.45f, [this, Key, CheckBoltGrip](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	Step(0.45f, [this, Key, CheckBoltGrip, Capture](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
-		if (const USceneComponent* Bolt = Gun.GetChildComponent(3))
+		if (const USceneComponent* Bolt = Gun.GetChildComponent(1))
 		{
 			TestTrue(TEXT("Bolt lifted away from rest"), !Bolt->GetRelativeLocation().IsNearlyZero());
 		}
 		TestTrue(TEXT("Arms visible for the bolt stroke"), Hunter.GetFirstPersonMesh()->IsVisible());
 		TestTrue(TEXT("Bolt interrupts aim"), Gun.IsCycling() && !Gun.IsThroughScope());
 		CheckBoltGrip(*Hunter.GetFirstPersonMesh(), Gun);
+		Capture(TEXT("Cycle"));
 		Key(Hunter, EKeys::R, IE_Released);
 	});
 	Step(1.35f, [this, Key](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
-		if (const USceneComponent* Bolt = Gun.GetChildComponent(3))
+		if (const USceneComponent* Bolt = Gun.GetChildComponent(1))
 		{
 			TestTrue(TEXT("Bolt returned to rest"), Bolt->GetRelativeLocation().IsNearlyZero());
 		}
@@ -192,7 +225,7 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 		Key(Hunter, EKeys::RightMouseButton, IE_Released);
 		Hunter.SetThirdPersonEnabled(true);
 	});
-	Step(0.55f, [this, WeakBody, CheckHands, CheckSupport](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+	Step(0.55f, [this, WeakBody, CheckHands, CheckSupport, Capture](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
 	{
 		TestTrue(TEXT("Release restores normal view"), !Gun.IsThroughScope() && Gun.GetAimAlpha() == 0.f);
 		TestTrue(TEXT("Third-person rifle visible"), Gun.GetChildComponent(0) && Gun.GetChildComponent(0)->IsVisible());
@@ -201,10 +234,15 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 			CheckHands(*Visual, Gun);
 			CheckSupport(*Visual, Gun);
 		}
+		Capture(TEXT("ThirdPerson"));
+	});
+	Step(.05f, [](AHuntCharacter&, UHuntWinchesterComponent& Gun)
+	{
 		Gun.SetAimHeld(true);
 	});
-	Step(.55f, [this, WeakBody, CheckHands, CheckSupport](AHuntCharacter&, UHuntWinchesterComponent& Gun)
+	Step(.55f, [this, WeakBody, CheckHands, CheckSupport, Capture](AHuntCharacter&, UHuntWinchesterComponent& Gun)
 	{
+		Capture(TEXT("Shoulder"));
 		TestTrue(TEXT("Rifle shouldered in third person"), Gun.GetAimAlpha() > .99f);
 		if (USkeletalMeshComponent* Visual = WeakBody.Get())
 		{
@@ -212,9 +250,51 @@ bool FHuntWinchesterTest::RunTest(const FString& Parameters)
 			CheckSupport(*Visual, Gun);
 		}
 	});
+	// Optional inspection view. The game camera and aiming state are restored before the pitch checks.
+	if (bScreens)
+	{
+		Step(.3f, [](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+		{
+			APlayerController* Player = CastChecked<APlayerController>(Hunter.GetController());
+			const FTransform& Pose = Gun.GetComponentTransform();
+			const FVector Eye = Pose.TransformPosition(FVector(-12., 150., 11.));
+			const FVector Focus = Pose.TransformPosition(FVector(-4., 0., 2.));
+			if (ACameraActor* Camera = Hunter.GetWorld()->SpawnActor<ACameraActor>(Eye, (Focus - Eye).Rotation()))
+			{
+				Camera->SetOwner(&Hunter);
+				Camera->GetCameraComponent()->SetFieldOfView(51.f);
+				Camera->SetLifeSpan(15.f);
+				Player->SetViewTarget(Camera);
+			}
+		});
+		Step(.8f, [Capture](AHuntCharacter&, UHuntWinchesterComponent&){ Capture(TEXT("AimSide")); });
+		Step(.1f, [](AHuntCharacter&, UHuntWinchesterComponent& Gun){ Gun.SetAimHeld(false); });
+		Step(.75f, [](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+		{
+			APlayerController* Player = CastChecked<APlayerController>(Hunter.GetController());
+			if (ACameraActor* Camera = Cast<ACameraActor>(Player->GetViewTarget()); Camera && Camera->GetOwner() == &Hunter)
+			{
+				const FTransform& Pose = Gun.GetComponentTransform();
+				const FVector Eye = Pose.TransformPosition(FVector(68., 160., 37.));
+				Camera->SetActorLocationAndRotation(Eye, (Pose.TransformPosition(FVector(-6., 0., 13.)) - Eye).Rotation());
+				Camera->GetCameraComponent()->SetFieldOfView(55.f);
+			}
+		});
+		Step(.8f, [Capture](AHuntCharacter&, UHuntWinchesterComponent&){ Capture(TEXT("HoldSide")); });
+		Step(.25f, [](AHuntCharacter& Hunter, UHuntWinchesterComponent& Gun)
+		{
+			APlayerController* Player = CastChecked<APlayerController>(Hunter.GetController());
+			if (ACameraActor* Camera = Cast<ACameraActor>(Player->GetViewTarget()); Camera && Camera->GetOwner() == &Hunter)
+			{
+				Player->SetViewTarget(&Hunter);
+				Camera->Destroy();
+			}
+			Gun.SetAimHeld(true);
+		});
+	}
 	for (const double Pitch : {38., -38.})
 	{
-		Step(.05f, [OriginalRotation, Pitch](AHuntCharacter& Hunter, UHuntWinchesterComponent&)
+		Step(bScreens ? .6f : .05f, [OriginalRotation, Pitch](AHuntCharacter& Hunter, UHuntWinchesterComponent&)
 		{
 			if (AController* Player = Hunter.GetController())
 			{

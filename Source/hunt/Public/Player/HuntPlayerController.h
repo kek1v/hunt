@@ -38,6 +38,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Input")
 	void RemoveInputMappingContext(const UInputMappingContext* InMappingContext);
 
+	/** Returns the blended user mouse sensitivity multiplier for the given aim alpha (0 = hip, 1 = ADS). */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Camera")
+	float GetEffectiveLookSensitivity(float InAimAlpha) const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

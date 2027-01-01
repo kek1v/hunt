@@ -8,6 +8,7 @@
 
 class AActor;
 class UMaterialParameterCollection;
+class UMaterialParameterCollectionInstance;
 
 /**
  * Tracks up to 6 simultaneous actors (player and wildlife) and updates shared
@@ -58,10 +59,25 @@ private:
 		bool bInitialized = false;
 	};
 
+	struct FSlotCache
+	{
+		FVector PlayerPos = FVector::ZeroVector;
+		FVector TrailPos = FVector::ZeroVector;
+		float Speed = -1.0f;
+		float Width = -1.0f;
+		float Strength = -1.0f;
+		bool bActive = true;
+		bool bHasWritten = false;
+	};
+
 	void EnsureMPCsLoaded();
+	void RefreshMPCInstances(UWorld& World);
 	void WriteEmptySlot(int32 SlotIndex);
 
 	TArray<FBenderEntry> RegisteredBenders;
+	FSlotCache SlotCache[MaxBenders];
+	FVector LastLegacyPlayerPos = FVector::ZeroVector;
+	bool bHasWrittenLegacyPos = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialParameterCollection> BendingMPC;
@@ -70,7 +86,15 @@ private:
 	TObjectPtr<UMaterialParameterCollection> FrostscapeBendingMPC;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UMaterialParameterCollection> SpruceBendingMPC;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UMaterialParameterCollection> LegacyFoliageMPC;
+
+	TWeakObjectPtr<UMaterialParameterCollectionInstance> BendingMPCInst;
+	TWeakObjectPtr<UMaterialParameterCollectionInstance> FrostscapeMPCInst;
+	TWeakObjectPtr<UMaterialParameterCollectionInstance> SpruceMPCInst;
+	TWeakObjectPtr<UMaterialParameterCollectionInstance> LegacyMPCInst;
 
 	bool bMPCsAttemptedLoad = false;
 };

@@ -239,7 +239,7 @@ void AHuntScopeHUD::DrawRangePanel(const UHuntWinchesterComponent& Rifle)
 	};
 	DrawRect(Back, X, Y, 300 * Scale, 123 * Scale);
 	DrawRect(Brass, X, Y, 3 * Scale, 123 * Scale);
-	Line(9, FString::Printf(TEXT("W70    /    ZERO  %.0f m    /    %d  RDS"), Rifle.GetZeroMetres(), Rifle.GetRounds()), Brass);
+	Line(9, FString::Printf(TEXT("FIELD 01  /  ZERO  %.0f m  /  %d RDS"), Rifle.GetZeroMetres(), Rifle.GetRounds()), Brass);
 	const TCHAR* State = Rifle.IsCycling() ? TEXT("CYCLING") : !Rifle.NeedsBolt()
 		? TEXT("LMB  FIRE     RMB  AIM") : Rifle.GetRounds() ? TEXT("R  CYCLE BOLT") : TEXT("R  REFILL + CYCLE");
 	Line(31, State, Paper);

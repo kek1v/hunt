@@ -17,11 +17,12 @@
 
 namespace
 {
-	enum EPart { Stock, Tube, Glass, Bolt, Sleeve, Extractor, Count };
-	// The GLB stores each pivot in the same model space, along -Y.
-	const FQuat AssetRotation = FRotator(0, 90, 0).Quaternion();
-	const FVector BoltAxis(-13.33, 0, 6.3);
-	const FVector Knob(-28.4, 2.95, 1.3);
+	enum EPart { Stock, Bolt, Sleeve, Count };
+	// Field 01 meshes share one pivot in centimetres (+X forward, +Y right, +Z up).
+	constexpr double BoreHeight = 6.3;
+	constexpr double OpticHeight = 11.14;
+	const FVector BoltAxis(-26.91, 0, BoreHeight);
+	const FVector Knob(-28.91, 4.37, 1.96);
 	// The wrist is measured from the knob centre in the closed pose.
 	const FVector BoltWristOffset(-4.9, 6.52, -2.36);
 
@@ -41,17 +42,14 @@ UHuntWinchesterComponent::UHuntWinchesterComponent()
 	BoltSound = Action.Object;
 	DrySound = Empty.Object;
 	static const TCHAR* Names[] = {
-		TEXT("Winchester_M70_WinchesterM70Material_0"),
-		TEXT("Winchester_M70_Scope_ScopeMaterial_0"),
-		TEXT("Winchester_M70_Scope_ScopeGlassMaterial_0"),
-		TEXT("Winchester_M70_BreechBolt_WinchesterM70Material_0"),
-		TEXT("Winchester_M70_BreechBoltSleeve_WinchesterM70Material_0"),
-		TEXT("Winchester_M70_Extractor_WinchesterM70Material_0")
+		TEXT("SM_FieldRifle"),
+		TEXT("SM_FieldBolt"),
+		TEXT("SM_FieldSlide")
 	};
 	static_assert(UE_ARRAY_COUNT(Names) == Count);
 	for (const TCHAR* Name : Names)
 	{
-		const FString Path = FString::Printf(TEXT("/Game/WeaponsAndGear/Winchester70/GLB/Winchester70/StaticMeshes/%s.%s"), Name, Name);
+		const FString Path = FString::Printf(TEXT("/Game/WeaponsAndGear/FieldRifle/FieldRifle/StaticMeshes/%s.%s"), Name, Name);
 		ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(*Path);
 		Meshes.Add(Mesh.Object);
 	}
@@ -68,7 +66,7 @@ void UHuntWinchesterComponent::BeginPlay()
 	}
 	if (Meshes.Num() != Count || Meshes.Contains(nullptr))
 	{
-		UE_LOG(LogHuntPlayer, Error, TEXT("Winchester Model 70 is missing mesh assets"));
+		UE_LOG(LogHuntPlayer, Error, TEXT("Field 01 is missing mesh assets"));
 		return;
 	}
 	for (UStaticMesh* Mesh : Meshes)
@@ -79,7 +77,6 @@ void UHuntWinchesterComponent::BeginPlay()
 		Part->SetGenerateOverlapEvents(false);
 		Part->SetCanEverAffectNavigation(false);
 		Part->SetStaticMesh(Mesh);
-		Part->SetRelativeRotation(AssetRotation);
 		Part->SetVisibility(false);
 		Part->RegisterComponent();
 		Parts.Add(Part);
@@ -103,6 +100,11 @@ float UHuntWinchesterComponent::GetLookScale() const
 
 void UHuntWinchesterComponent::ApplyZoom(FMinimalViewInfo& View) const
 {
+	// Change the projection of the near meshes together. Leave the world and scope FOV alone.
+	if (!bThirdPerson)
+	{
+		View.FirstPersonFOV = FMath::Lerp(View.FirstPersonFOV, 76.f, ReadyWeight);
+	}
 	View.Rotation.Pitch += Kick * 1.65f;
 	View.FOV = FMath::Lerp(View.FOV, bThirdPerson ? 54.f : ScopeFOV, GetAimAlpha());
 }
@@ -159,10 +161,11 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 		}
 	}
 	const bool bAim = bAimHeld && bCanHandle && !IsCycling() && GripWeight >= 1.f;
-	Raise = FMath::FInterpConstantTo(Raise, bAim ? 1.f : 0.f, DeltaSeconds, (bAim ? 1.f : 1.35f) / RaiseTime);
+	const float RaiseRate = bAim ? (1.f / RaiseTime) : ((IsCycling() ? 3.2f : 1.35f) / RaiseTime);
+	Raise = FMath::FInterpConstantTo(Raise, bAim ? 1.f : 0.f, DeltaSeconds, RaiseRate);
 	const float Aim = GetAimAlpha();
-	const float Speed = FMath::Min(1.f, float(Hunter.GetVelocity().Size2D() / 320.0));
-	StepPhase = FMath::Fmod(StepPhase + DeltaSeconds * Speed * (8.f + Sprint * 3.f), UE_TWO_PI);
+	const float Speed = FMath::Min(1.f, float(Hunter.GetVelocity().Size2D() / 260.0));
+	StepPhase = FMath::Fmod(StepPhase + DeltaSeconds * Speed * (7.2f + Sprint * 3.0f), UE_TWO_PI);
 	const float Lift = Window(CycleTime, 0.19f, 0.34f, 0.69f, 0.83f);
 	const float Pull = Window(CycleTime, 0.34f, 0.49f, 0.54f, 0.69f);
 	// Establish contact before the lift and hold it through the entire return stroke.
@@ -170,23 +173,25 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 	const FQuat Turn(FVector::ForwardVector, FMath::DegreesToRadians(65.f * Lift));
 	const FVector Slide(-8.2f * Pull, 0, 0);
 	BoltMotion = FTransform(Turn, BoltAxis - Turn.RotateVector(BoltAxis) + Slide);
-	Parts[Bolt]->SetRelativeTransform(FTransform(AssetRotation) * BoltMotion);
+	Parts[Bolt]->SetRelativeTransform(BoltMotion);
 	Parts[Sleeve]->SetRelativeLocation(Slide);
-	Parts[Extractor]->SetRelativeLocation(Slide);
 
-	// Keep the optic axis (10.58 cm above the model origin) centred at full raise.
+	// Keep the optic axis centred at full raise.
 	const float Free = 1.f - Aim;
 	const float Lower = 1.f - GripWeight;
-	const float Bob = 0.22f * Speed * FMath::Sin(2.f * StepPhase);
-	const float Sway = 0.28f * Speed * FMath::Sin(StepPhase);
-	// Roll the action into view while cycling. Ease the support arm more slowly
-	// than the right hand so the receiver settles as the bolt lifts.
-	const float Present = Window(CycleTime, 0.f, .31f, .69f, 1.f);
-	const FVector Ready(
-		46.5 + 5.5 * Present - 1.5 * Sprint,
-		9.0 + Sway - 6.0 * Sprint - 18.0 * Present,
-		-23.5 + Bob - 6.0 * Sprint + 4.5 * Present);
-	const FVector Offset = FMath::Lerp(Ready, FVector(33, 0, -10.58), Aim)
+	const float Bob = (0.68f + 0.45f * Sprint) * Speed * FMath::Sin(2.f * StepPhase);
+	const float Sway = (0.76f + 0.50f * Sprint) * Speed * FMath::Sin(StepPhase);
+	// Pivot about the contact patch instead of sliding the palm along the wood.
+	SupportRoll = 2.4f * Speed * Free * GripWeight * (1.f - Reach) * FMath::Sin(StepPhase - .55f);
+	// Keep both ends of the scope in view and show the side of the stock. During the
+	// bolt stroke, present the action further forward to leave room for the right cuff.
+	const float Present = Window(CycleTime, 0.f, .15f, .80f, 1.f);
+	ReadyWeight = Free * GripWeight * (1.f - Sprint) * (1.f - Present);
+	const FVector CarryPosition = FMath::Lerp(FVector(55, 6.7, -15.8), FVector(41.5, 4.5, -25), Sprint);
+	const FVector Ready = FMath::Lerp(CarryPosition, FVector(57, 3, -22), Present)
+		+ FVector(4.5 * Pull, Sway, Bob - 1.5 * Pull);
+	const float AimPos = IsCycling() ? FMath::SmoothStep(0.65f, 1.0f, Aim) : Aim;
+	const FVector Offset = FMath::Lerp(Ready, FVector(45.0, 0, -OpticHeight), AimPos)
 		+ FVector(-3.8 * Kick, 0, 1.2 * Kick - Lower * 24);
 	// Use the same current control rotation as the pawn camera. GetBaseAimRotation
 	// reads the previous camera cache during character tick, introducing a frame of lag.
@@ -205,10 +210,12 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 		TurnLag += (Target - TurnLag) * (1. - FMath::Exp(-17. * DeltaSeconds));
 	}
 	bViewInitialized = !bThirdPerson;
+	const FRotator CarryAngle = FMath::Lerp(FRotator(2.1, -15.5, -8.5), FRotator(-11.5, -36.5, -16), Sprint);
+	const FRotator ReadyAngle = FMath::Lerp(CarryAngle, FRotator(3.5, -15, -12), Present);
 	const FRotator Carry(
-		4.2 * Kick + (-7.5 - 8.5 * Sprint + Bob + TurnLag.Y - 3.5 * Present) * Free - 32.0 * Lower,
-		(-25.0 - 14.0 * Sprint + Sway + TurnLag.X - 4.0 * Present) * Free,
-		(-11.0 - 4.0 * Sprint - 19.0 * Present) * Free);
+		4.2 * Kick + (ReadyAngle.Pitch + Bob * .65 + TurnLag.Y + 1.5 * Pull) * Free - 32.0 * Lower,
+		(ReadyAngle.Yaw + Sway * .8 + TurnLag.X) * Free,
+		(ReadyAngle.Roll + Sway * .9) * Free);
 	if (bThirdPerson)
 	{
 		View.Pitch = FMath::Clamp(View.Pitch, -48.0, 52.0);
@@ -225,10 +232,31 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 			{
 				const FVector SpineWS = SourceMesh->GetSocketLocation(TEXT("spine_05"));
 				const FVector SpineLocal = Hunter.GetActorTransform().InverseTransformPosition(SpineWS);
+				double ChestZ = SpineLocal.Z + 8.0;
+				const float Speed2D = static_cast<float>(Hunter.GetVelocity().Size2D());
+				const bool bCanSoftWalk = Hunter.GetCharacterMovement() && Hunter.GetCharacterMovement()->IsMovingOnGround()
+					&& !Hunter.bIsCrouched && !bRunning && !bUnavailable;
+				const float TargetWalkAlpha = bCanSoftWalk
+					? (FMath::SmoothStep(20.0f, 85.0f, Speed2D) * (1.0f - FMath::SmoothStep(240.0f, 330.0f, Speed2D)))
+					: 0.0f;
+				CalmWalkChestAlpha = FMath::FInterpTo(CalmWalkChestAlpha, TargetWalkAlpha, DeltaSeconds, 6.0f);
+				if (!bHasSmoothedChestZ)
+				{
+					SmoothedChestZ = ChestZ;
+					bHasSmoothedChestZ = true;
+				}
+				else
+				{
+					SmoothedChestZ = FMath::FInterpTo(SmoothedChestZ, ChestZ, DeltaSeconds, CalmWalkChestAlpha > 0.05f ? 2.2f : 12.0f);
+				}
+				if (CalmWalkChestAlpha > 0.005f)
+				{
+					ChestZ += FMath::Clamp((SmoothedChestZ - ChestZ) * 0.72 * CalmWalkChestAlpha, -4.5, 4.5);
+				}
 				ChestLocal = FVector(
 					FMath::Clamp(SpineLocal.X, -45.0, 45.0),
 					FMath::Clamp(SpineLocal.Y, -45.0, 45.0),
-					SpineLocal.Z + 8.0);
+					ChestZ);
 			}
 			if (SourceMesh->DoesSocketExist(TEXT("root")))
 			{
@@ -240,33 +268,47 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 			}
 		}
 
-		const float Bob3P = 0.35f * Speed * FMath::Sin(2.f * StepPhase);
-		const float Sway3P = 0.55f * Speed * FMath::Sin(StepPhase);
+		// Constrain the rifle strictly to an anatomical shoulder cone in front of the live animated torso
+		// so turning rapidly or aiming from 180 deg behind can never twist arms or stock through the chest.
+		const double BodyYaw = BodyRot.Rotator().Yaw;
+		const double ViewYaw = LocalView.Rotator().Yaw;
+		const double YawDelta = FMath::FindDeltaAngleDegrees(BodyYaw, ViewYaw);
+		const float AbsYawDelta = static_cast<float>(FMath::Abs(YawDelta));
+		const float AlignAlpha = 1.0f - FMath::SmoothStep(40.0f, 95.0f, AbsYawDelta);
+		const float ConeFade = 1.0f - FMath::SmoothStep(115.0f, 165.0f, AbsYawDelta);
+		const float AimPose = Aim * AlignAlpha;
+		const float Free3P = 1.0f - AimPose;
+		ThirdPersonAimPoseAlpha = AimPose;
+
+		const float Bob3P = (0.65f + 0.75f * Sprint) * Speed * FMath::Sin(2.f * StepPhase);
+		const float Sway3P = (0.85f + 0.75f * Sprint) * Speed * FMath::Sin(StepPhase);
 		const FVector Ready3P(
-			43.5 + 1.5 * Reach - 2.0 * Sprint,
-			0.5 + Sway3P - 2.5 * Sprint + 4.0 * Reach,
-			-27.5 + Bob3P - 2.0 * Sprint + 5.0 * Reach);
-		const FVector Aim3P(54.5, 13.5, 0.0);
-		const FVector Offset3P = FMath::Lerp(Ready3P, Aim3P, Aim)
+			39.5 + 1.5 * Reach + 1.0 * Sprint,
+			3.5 + Sway3P - 1.0 * Sprint + 4.0 * Reach,
+			-23.5 + Bob3P + 1.5 * Sprint + 5.0 * Reach);
+		// Keep the longer Field 01 butt pad at the shoulder.
+		const FVector Aim3P(58.0, 13.5, 0.0);
+		const FVector Offset3P = FMath::Lerp(Ready3P, Aim3P, AimPose)
 			+ FVector(-3.8 * Kick, 0.0, 1.2 * Kick - Lower * 22.0);
 		const FRotator Carry3P(
-			4.2 * Kick + (-12.0 - 4.0 * Sprint + 6.0 * Reach + Bob3P * 1.5) * Free - 24.0 * Lower,
-			(-30.0 - 8.0 * Sprint + 12.0 * Reach + Sway3P * 1.5) * Free,
-			(-9.0 - 3.0 * Sprint) * Free - 6.0 * Reach);
+			4.2 * Kick + (-12.0 - 1.5 * Sprint + 6.0 * Reach + Bob3P * 1.1) * Free3P - 24.0 * Lower,
+			(-28.0 - 5.0 * Sprint + 12.0 * Reach + Sway3P * 1.1) * Free3P,
+			(-8.0 - 3.0 * Sprint) * Free3P - 6.0 * Reach);
 
-		// Keep low-ready carry in animated body space during 3P OrientToMovement so camera orbiting
-		// and OffsetRootBone pivots never twist the rifle across the torso; smoothly align to view when aiming/firing.
 		const float FacingAlpha = FMath::Max(
 			FMath::SmoothStep(0.0f, 0.65f, Aim),
 			RecentFireTimer > 0.f ? 1.0f : 0.0f);
-		const FQuat BaseRot = FQuat::Slerp(BodyRot, LocalView, FacingAlpha);
+		const double DesiredYawOffset = FMath::Clamp(YawDelta, -24.0, 32.0) * FacingAlpha * ConeFade;
+		const double DesiredPitch = View.Pitch * FacingAlpha * AlignAlpha;
+		const FQuat BaseRot = FRotator(DesiredPitch, BodyYaw + DesiredYawOffset, 0.0).Quaternion();
 		// Pitch the raised rifle about shoulder height.
-		const FVector ShoulderLift(0, 0, 18.7 * Aim);
+		const FVector ShoulderLift(0, 0, 18.7 * AimPose);
 		SetRelativeLocationAndRotation(ChestLocal + ShoulderLift + BaseRot.RotateVector(Offset3P),
 			BaseRot * Carry3P.Quaternion());
 	}
 	else
 	{
+		ThirdPersonAimPoseAlpha = Aim;
 		// When glancing straight up/down without aiming, limit un-aimed rifle pitch so arms never over-extend
 		// or pull sleeves into the upper viewport; full pitch blends back smoothly on aim or shot.
 		const float FullPitchAlpha = FMath::Max(Aim, RecentFireTimer > 0.f ? 1.f : 0.f);
@@ -310,10 +352,12 @@ FTransform UHuntWinchesterComponent::GetWristTarget(bool bRight) const
 		// As the forearm rises to shoulder height, roll the whole support hand
 		// about the fore-end. The fingers keep their contact with the wood.
 		const FVector SupportAxis(0, 0, 4.2);
-		const double Elevation = bThirdPerson ? GetAimAlpha() : 1.0;
-		const FQuat Cradle(FVector::ForwardVector, FMath::DegreesToRadians(23.0 * Elevation));
+		const double Roll = bThirdPerson ? 23. * ThirdPersonAimPoseAlpha : FMath::Lerp(23., 9., ReadyWeight);
+		const FQuat Cradle(FVector::ForwardVector, FMath::DegreesToRadians(Roll + SupportRoll));
+		// Seat the first-person glove on the thicker section behind the sling loop.
+		const FVector Wrist = bThirdPerson ? LeftWrist : LeftWrist + FVector(-2.2, 0, .45);
 		return FTransform(Cradle * GripRotation(false).Quaternion(),
-			SupportAxis + Cradle.RotateVector(LeftWrist - SupportAxis));
+			SupportAxis + Cradle.RotateVector(Wrist - SupportAxis));
 	}
 	if (Reach <= 0.f)
 	{
@@ -351,8 +395,8 @@ void UHuntWinchesterComponent::Fire()
 	FRotator Sight;
 	Player->GetPlayerViewPoint(Camera, Sight);
 	// The imported bore runs 6.3 cm above the local mesh pivot.
-	const double TipX = -Meshes[Stock]->GetBoundingBox().Min.Y;
-	const FVector Muzzle = GetComponentTransform().TransformPosition(FVector(TipX, 0, 6.3));
+	const double TipX = Meshes[Stock]->GetBoundingBox().Max.X;
+	const FVector Muzzle = GetComponentTransform().TransformPosition(FVector(TipX, 0, BoreHeight));
 	FVector ToZero = Camera + Sight.Vector() * (100. * Cartridge.ZeroMetres) - Muzzle;
 	// Compensate only at the configured sight zero, never at the actual target range.
 	const double Time = ToZero.Size() * .01 / Cartridge.SpeedMps;

@@ -18,7 +18,26 @@
 UHuntClimbComponent::UHuntClimbComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.bStartWithTickEnabled = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+}
+
+void UHuntClimbComponent::NotifyJumpInputChanged(bool bInJumpHeld)
+{
+	bJumpHeldForAirCatch = bInJumpHeld;
+	if (!bInJumpHeld)
+	{
+		AirCatchPollAccumulator = 0.0f;
+	}
+	UpdateTickEnabled();
+}
+
+void UHuntClimbComponent::UpdateTickEnabled()
+{
+	const bool bShouldTick = bIsClimbing || bIsBlendingPostClimbYaw || bJumpHeldForAirCatch;
+	if (IsComponentTickEnabled() != bShouldTick)
+	{
+		SetComponentTickEnabled(bShouldTick);
+	}
 }
 
 void UHuntClimbComponent::BeginPlay()
@@ -57,6 +76,8 @@ void UHuntClimbComponent::BeginPlay()
 			}
 		}
 	}
+
+	UpdateTickEnabled();
 }
 
 void UHuntClimbComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
@@ -148,6 +169,7 @@ void UHuntClimbComponent::TickComponent(float InDeltaTime, ELevelTick InTickType
 			OwnerChar->bUseControllerRotationYaw = bSavedUseControllerRotationYaw;
 			bIsBlendingPostClimbYaw = false;
 			PostClimbYawBlendElapsed = 0.0f;
+			UpdateTickEnabled();
 		}
 		else
 		{
@@ -169,6 +191,7 @@ void UHuntClimbComponent::TickComponent(float InDeltaTime, ELevelTick InTickType
 				OwnerChar->bUseControllerRotationYaw = bSavedUseControllerRotationYaw;
 				bIsBlendingPostClimbYaw = false;
 				PostClimbYawBlendElapsed = 0.0f;
+				UpdateTickEnabled();
 			}
 		}
 	}
@@ -187,6 +210,11 @@ void UHuntClimbComponent::TickComponent(float InDeltaTime, ELevelTick InTickType
 	else
 	{
 		AirCatchPollAccumulator = 0.0f;
+		if (!OwnerChar->IsJumpHeld())
+		{
+			bJumpHeldForAirCatch = false;
+			UpdateTickEnabled();
+		}
 	}
 }
 
@@ -311,6 +339,7 @@ bool UHuntClimbComponent::TryStartClimb()
 	ActiveMontage = ChosenMontage;
 	ActiveClimbElapsed = 0.0f;
 	ActiveMontageDuration = MontageDuration;
+	UpdateTickEnabled();
 
 	FOnMontageBlendingOutStarted BlendingOutDelegate;
 	BlendingOutDelegate.BindUObject(this, &ThisClass::HandleMontageBlendingOut);
@@ -669,6 +698,7 @@ void UHuntClimbComponent::FinishClimb(bool bInInterrupted)
 		}
 	}
 
+	UpdateTickEnabled();
 	OnClimbEnded.Broadcast(bInInterrupted);
 }
 

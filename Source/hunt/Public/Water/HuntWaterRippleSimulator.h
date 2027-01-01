@@ -10,6 +10,7 @@ class AStaticMeshActor;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMaterialParameterCollection;
+class UMaterialParameterCollectionInstance;
 class UTextureRenderTarget2D;
 
 /**
@@ -75,7 +76,10 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> WaterSurfaceMIDs;
 
+	TWeakObjectPtr<UMaterialParameterCollectionInstance> CachedWaterMPCInst;
 	int32 CurrentRTIndex = 0;
 	FVector2D SnappedCenterXY = FVector2D::ZeroVector;
+	float IdleRippleTimeRemaining = 0.0f;
 	bool bHasInitializedCenter = false;
+	bool bSimulationSleeping = true;
 };
