@@ -68,7 +68,7 @@ void AHuntPlayerController::HuntGraphics()
 
 void AHuntPlayerController::HuntWeatherMenu()
 {
-	OpenSettingsMenu(1);
+	OpenSettingsMenu(SHuntGraphicsMenu::WeatherTabIndex);
 }
 
 void AHuntPlayerController::OpenSettingsMenu(int32 InInitialTabIndex)
