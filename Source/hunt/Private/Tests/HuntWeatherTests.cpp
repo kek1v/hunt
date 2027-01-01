@@ -107,13 +107,15 @@ bool FHuntWeatherSimulationTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("HeavyRain track washout active"), Done.TrackWashoutRatePerSec > 0.001f);
 	}
 
-	// 4. Verify solar astronomy (day vs night & midnight day rollover).
+	// 4. Verify solar & lunar astronomy (day vs night, opposite moon arc, & midnight day rollover).
 	Sub->SetTimeProgressionEnabled(true);
 	Sub->SetTimeOfDay(12.5f, 3600.0f); // 1 real second = 1 game hour
 	TestTrue(TEXT("Solar noon above horizon"), Sub->GetWeatherSnapshot().SunElevationDeg > 30.0f);
+	TestTrue(TEXT("Moon below horizon at solar noon"), Sub->GetWeatherSnapshot().MoonElevationDeg < -10.0f);
 	TestFalse(TEXT("Solar noon is daytime"), Sub->GetWeatherSnapshot().bIsNight);
 	Sub->AdvanceSimulation(12.0f); // -> 00:30 next day
 	TestTrue(TEXT("Midnight below horizon"), Sub->GetWeatherSnapshot().SunElevationDeg < -15.0f);
+	TestTrue(TEXT("Moon above horizon near midnight"), Sub->GetWeatherSnapshot().MoonElevationDeg > 25.0f);
 	TestTrue(TEXT("Midnight is night"), Sub->GetWeatherSnapshot().bIsNight);
 	TestEqual(TEXT("Day number incremented across midnight"), Sub->GetWeatherSnapshot().DayNumber, 2);
 

@@ -9,6 +9,7 @@ Creates:
   - /Game/Environment/Weather/MPC_HuntWeather
   - /Game/Environment/Weather/M_HuntRainDrop
   - /Game/Environment/Weather/M_HuntSnowFlake
+  - /Game/Environment/Weather/M_HuntSkyDome
   - /Game/Environment/Weather/NS_HuntRain
   - /Game/Environment/Weather/NS_HuntSnow
   - /Game/Audio/Weather/SFX_HuntRainLight
@@ -213,6 +214,162 @@ def build_precipitation_material(asset_path, mpc, mpc_scalar_name, tint_rgb, is_
     return mat
 
 
+def build_sky_dome_material(asset_path):
+    """Create /Game/Environment/Weather/M_HuntSkyDome (IsSky Unlit Opaque) combining UE 5.9
+    SkyAtmosphereViewLuminance + Sun Disk with physical twilight glow, triplanar stars, Milky Way, and Moon disc+halo."""
+    mat = create_or_load(asset_path, ue.Material, ue.MaterialFactoryNew())
+    lib = ue.MaterialEditingLibrary
+    lib.delete_all_material_expressions(mat)
+
+    mat.modify()
+    mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_OPAQUE)
+    mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("is_sky", True)
+
+    def node(cls, x, y, **kwargs):
+        expr = lib.create_material_expression(mat, cls, x, y)
+        for k, v in kwargs.items():
+            expr.set_editor_property(k, v)
+        return expr
+
+    def wire(src, src_pin, dst, dst_pin=""):
+        require(lib.connect_material_expressions(src, src_pin, dst, dst_pin), f"Wire failed {src_pin}->{dst_pin}")
+
+    stars_tex = ue.load_asset("/Engine/EngineSky/T_Sky_Stars")
+    require(stars_tex is not None, "Missing /Engine/EngineSky/T_Sky_Stars")
+
+    atmo_view = node(ue.MaterialExpressionSkyAtmosphereViewLuminance, -900, -420)
+    sun_disk = node(ue.MaterialExpressionSkyAtmosphereLightDiskLuminance, -900, -280, light_index=0)
+    cam_vec = node(ue.MaterialExpressionCameraVectorWS, -900, -140)
+    stars_obj = node(
+        ue.MaterialExpressionTextureObject,
+        -900,
+        0,
+        texture=stars_tex,
+        sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_COLOR,
+    )
+
+    p_sun_dir = node(ue.MaterialExpressionVectorParameter, -900, 140, parameter_name="SunDirection",
+                     default_value=ue.LinearColor(0.8, 0.2, 0.1, 0.0))
+    p_moon_dir = node(ue.MaterialExpressionVectorParameter, -900, 300, parameter_name="MoonDirection",
+                      default_value=ue.LinearColor(-0.5, 0.4, 0.65, 0.0))
+    p_twilight = node(ue.MaterialExpressionScalarParameter, -900, 460, parameter_name="TwilightFactor", default_value=0.0)
+    p_night = node(ue.MaterialExpressionScalarParameter, -900, 560, parameter_name="NightFactor", default_value=0.0)
+    p_cloud_dim = node(ue.MaterialExpressionScalarParameter, -900, 660, parameter_name="CloudDimFactor", default_value=1.0)
+    p_hor_warm = node(ue.MaterialExpressionVectorParameter, -900, 760, parameter_name="HorizonWarmColor",
+                      default_value=ue.LinearColor(0.95, 0.42, 0.18, 1.0))
+    p_zen_twi = node(ue.MaterialExpressionVectorParameter, -900, 920, parameter_name="ZenithTwilightColor",
+                     default_value=ue.LinearColor(0.065, 0.105, 0.24, 1.0))
+    p_night_zen = node(ue.MaterialExpressionVectorParameter, -900, 1080, parameter_name="NightZenithColor",
+                       default_value=ue.LinearColor(0.010, 0.016, 0.032, 1.0))
+    p_night_hor = node(ue.MaterialExpressionVectorParameter, -900, 1240, parameter_name="NightHorizonColor",
+                       default_value=ue.LinearColor(0.042, 0.062, 0.098, 1.0))
+
+    hlsl = """
+float3 V = normalize(-CamVec.xyz);
+float elev = saturate(V.z);
+float aboveHorizon = smoothstep(-0.04, 0.03, V.z);
+float3 baseSky = AtmoView.rgb + SunDisk.rgb;
+
+// 1. Civil & Nautical Twilight ("Blue Hour" zenith + directional amber-rose horizon afterglow + Belt of Venus).
+float3 vFlat = normalize(float3(V.x, V.y, 0.0001));
+float3 sFlat = normalize(float3(SunDir.x, SunDir.y, 0.0001));
+float sunAz = saturate(dot(vFlat, sFlat));
+float antiSunAz = saturate(-dot(vFlat, sFlat));
+float horBand = pow(1.0 - elev, 4.2);
+float wideHor = pow(1.0 - elev, 1.75);
+
+float3 twiHorizon = HorizonWarm.rgb * (0.20 * pow(sunAz, 2.0) * horBand + 0.045 * wideHor * pow(sunAz, 0.8));
+float3 beltOfVenus = float3(0.24, 0.14, 0.28) * 0.085 * pow(antiSunAz, 1.5) * pow(1.0 - elev, 3.0);
+float3 twiZenith = ZenithTwilight.rgb * lerp(0.85, 1.15, elev);
+float3 twilightAdd = (twiZenith + twiHorizon + beltOfVenus) * TwilightFactor * aboveHorizon;
+
+// 2. Velvety Montana night dome gradient (keeps distant ridges subtly separated without daylight wash).
+float3 nightDome = lerp(NightHorizon.rgb, NightZenith.rgb, pow(elev, 0.55)) * NightFactor * aboveHorizon;
+
+// 3. Crisp triplanar starfield + subtle Montana Milky Way band (zero atan2 seam, fine pinpoint stars).
+float3 w = pow(abs(V), 6.0);
+w /= max(0.0001, w.x + w.y + w.z);
+float3 s1 =
+    w.x * Texture2DSampleLevel(StarsTex, StarsTexSampler, V.yz * 4.5, 0).rgb +
+    w.y * Texture2DSampleLevel(StarsTex, StarsTexSampler, V.xz * 4.5, 0).rgb +
+    w.z * Texture2DSampleLevel(StarsTex, StarsTexSampler, V.xy * 4.5, 0).rgb;
+float3 s2 =
+    w.x * Texture2DSampleLevel(StarsTex, StarsTexSampler, V.yz * 10.2 + float2(0.37, 0.61), 0).rgb +
+    w.y * Texture2DSampleLevel(StarsTex, StarsTexSampler, V.xz * 10.2 + float2(0.37, 0.61), 0).rgb +
+    w.z * Texture2DSampleLevel(StarsTex, StarsTexSampler, V.xy * 10.2 + float2(0.37, 0.61), 0).rgb;
+
+float starSharp = pow(saturate(max(s1.r, s1.g)), 4.6) * 1.45 + pow(saturate(s2.b), 5.2) * 0.70;
+float3 starTint = lerp(float3(0.80, 0.90, 1.0), float3(1.0, 0.91, 0.78), saturate(s1.r * 2.0));
+// Stars appear only after sunset (never during golden hour daylight).
+float starFade = smoothstep(0.05, 0.36, V.z) * CloudDim * smoothstep(0.08, 0.75, NightFactor);
+
+// Subtle inclined Milky Way band across the high Rockies night sky.
+float galDist = abs(dot(V, normalize(float3(0.54, -0.38, 0.75))));
+float milkyMask = exp(-galDist * galDist * 16.0) * smoothstep(0.10, 0.44, V.z);
+float milkyDust = saturate(0.40 + 0.60 * (s1.g + s2.r));
+float3 milkyWay = float3(0.0055, 0.0075, 0.0135) * milkyMask * milkyDust * smoothstep(0.25, 0.85, NightFactor) * CloudDim;
+
+// 4. Physical Moon disc with subtle lunar maria shading and multi-lobe atmospheric silver halo.
+float3 M = normalize(MoonDir.xyz);
+float moonVis = smoothstep(-0.02, 0.07, M.z) * aboveHorizon * saturate(NightFactor + TwilightFactor * 0.75);
+float mCos = dot(V, M);
+float moonDisc = smoothstep(0.99974, 0.99985, mCos);
+float3 mRight = normalize(cross(float3(0.0, 0.0, 1.0), M) + float3(0.0001, 0.0, 0.0));
+float3 mUp = cross(M, mRight);
+float2 mUV = float2(dot(V - M, mRight), dot(V - M, mUp)) * 46.0 + 0.5;
+float maria = 0.76 + 0.24 * sin(mUV.x * 5.2 + cos(mUV.y * 4.3)) * cos(mUV.y * 6.1 - mUV.x * 2.7);
+float3 moonBody = float3(0.93, 0.95, 1.0) * (0.92 * maria * moonDisc) * lerp(0.22, 1.0, CloudDim);
+float moonHaloTight = pow(saturate(mCos), 240.0) * 0.085;
+float moonHaloWide = pow(saturate(mCos), 24.0) * 0.012;
+float3 moonHalo = float3(0.62, 0.75, 0.96) * (moonHaloTight + moonHaloWide) * lerp(0.30, 1.0, CloudDim);
+
+float3 starsAndMoon = (starTint * starSharp * 1.10 * starFade) + milkyWay + (moonBody + moonHalo) * moonVis;
+return max(float3(0.0, 0.0, 0.0), baseSky + twilightAdd + nightDome + starsAndMoon);
+"""
+
+    inputs_map = [
+        ("AtmoView", atmo_view),
+        ("SunDisk", sun_disk),
+        ("CamVec", cam_vec),
+        ("StarsTex", stars_obj),
+        ("SunDir", p_sun_dir),
+        ("MoonDir", p_moon_dir),
+        ("TwilightFactor", p_twilight),
+        ("NightFactor", p_night),
+        ("CloudDim", p_cloud_dim),
+        ("HorizonWarm", p_hor_warm),
+        ("ZenithTwilight", p_zen_twi),
+        ("NightZenith", p_night_zen),
+        ("NightHorizon", p_night_hor),
+    ]
+    custom_inputs = []
+    for name, _ in inputs_map:
+        ci = ue.CustomInput()
+        ci.set_editor_property("input_name", name)
+        custom_inputs.append(ci)
+
+    custom_expr = node(
+        ue.MaterialExpressionCustom,
+        -200,
+        120,
+        description="HuntSkyDome",
+        code=hlsl,
+        inputs=custom_inputs,
+        output_type=ue.CustomMaterialOutputType.CMOT_FLOAT3,
+    )
+    for name, src in inputs_map:
+        wire(src, "", custom_expr, name)
+
+    require(lib.connect_material_property(custom_expr, "", ue.MaterialProperty.MP_EMISSIVE_COLOR), "SkyDome Emissive connect")
+
+    lib.recompile_material(mat)
+    require(ue.EditorAssetLibrary.save_loaded_asset(mat), f"Failed to save {asset_path}")
+    ue.log(f"[HuntWeatherAssets] Saved sky dome material {asset_path}")
+    return mat
+
+
 def write_mono_wav(filepath, samples, sample_rate=48000):
     with wave.open(str(filepath), "wb") as wf:
         wf.setnchannels(1)
@@ -377,7 +534,7 @@ def configure_niagara_precipitation(asset_path, sprite_material, is_rain):
     return ns
 
 
-def setup_weather_profile(mpc, rain_ns, snow_ns, audio_map):
+def setup_weather_profile(mpc, rain_ns, snow_ns, audio_map, sky_dome_mat=None):
     path = f"{WEATHER_DIR}/DA_HuntWeatherProfile_Montana"
     profile = create_or_load(path, ue.HuntWeatherProfile, ue.DataAssetFactory())
     profile.modify()
@@ -387,6 +544,8 @@ def setup_weather_profile(mpc, rain_ns, snow_ns, audio_map):
     cloud_mi = ue.load_asset("/Game/Environment/Atmosphere/MI_MontanaOvercastCloud")
     if cloud_mi:
         profile.set_editor_property("cloud_material", cloud_mi)
+    if sky_dome_mat:
+        profile.set_editor_property("sky_dome_material", sky_dome_mat)
     if rain_ns:
         profile.set_editor_property("rain_niagara_system", rain_ns)
     if snow_ns:
@@ -422,8 +581,9 @@ def main():
             for name in ("SFX_HuntRainLight", "SFX_HuntRainHeavy", "SFX_HuntThunder_01", "SFX_HuntThunder_02")
         }
         require(mpc and rain_ns and snow_ns and all(audio_map.values()), "Missing existing weather assets for --profile-only")
-        setup_weather_profile(mpc, rain_ns, snow_ns, audio_map)
-        ue.log("[HuntWeatherAssets] PROFILE UPDATED SUCCESSFULLY (--profile-only)")
+        sky_dome_mat = build_sky_dome_material(f"{WEATHER_DIR}/M_HuntSkyDome")
+        setup_weather_profile(mpc, rain_ns, snow_ns, audio_map, sky_dome_mat)
+        ue.log("[HuntWeatherAssets] PROFILE + SKYDOME UPDATED SUCCESSFULLY (--profile-only)")
         return
 
     mpc = setup_mpc_weather()
@@ -441,12 +601,13 @@ def main():
         (0.94, 0.97, 1.0),
         is_rain=False,
     )
+    sky_dome_mat = build_sky_dome_material(f"{WEATHER_DIR}/M_HuntSkyDome")
     audio_map = setup_weather_audio()
 
     rain_ns = configure_niagara_precipitation(f"{WEATHER_DIR}/NS_HuntRain", rain_mat, True)
     snow_ns = configure_niagara_precipitation(f"{WEATHER_DIR}/NS_HuntSnow", snow_mat, False)
 
-    setup_weather_profile(mpc, rain_ns, snow_ns, audio_map)
+    setup_weather_profile(mpc, rain_ns, snow_ns, audio_map, sky_dome_mat)
     ue.log("[HuntWeatherAssets] ALL ASSETS CREATED SUCCESSFULLY")
 
 

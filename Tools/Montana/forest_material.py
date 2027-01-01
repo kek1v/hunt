@@ -41,7 +41,8 @@ def meadow_material(rebuild=False):
         LIB.delete_all_material_expressions(m)
     else:
         m = ue.AssetToolsHelpers.get_asset_tools().create_asset(name,FOLDER,ue.Material,ue.MaterialFactoryNew())
-    props(m,blend_mode=ue.BlendMode.BLEND_MASKED,two_sided=True,used_with_instanced_static_meshes=True,
+    props(m,blend_mode=ue.BlendMode.BLEND_MASKED,shading_model=ue.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE,
+          two_sided=True,used_with_instanced_static_meshes=True,
           tangent_space_normal=False,opacity_mask_clip_value=.34)
     def node(cls,x,y,**kw):
         return props(LIB.create_material_expression(m,cls,x,y),**kw)
@@ -72,6 +73,12 @@ float height = smoothstep(-1., 19., LocalPos.z);
 float3 blade = lerp(float3(.46,.68,.48), float3(1.12,1.05,.73), Seed);
 return Tint * blade * lerp(.29, 1.05, height);
 """, dict(Tint=(color,"RGB"),Seed=(rand,""),LocalPos=(local,"")),-430)
+    # Warm sun translucency through thin grass tips during golden hour & dawn backlighting.
+    output(mp.MP_SUBSURFACE_COLOR,"""
+float height = smoothstep(2., 20., LocalPos.z);
+float3 blade = lerp(float3(.52,.74,.36), float3(1.08,1.02,.52), Seed);
+return Tint * blade * (0.46 * height);
+""", dict(Tint=(color,"RGB"),Seed=(rand,""),LocalPos=(local,"")),-600)
     output(mp.MP_OPACITY_MASK,"return Coverage*saturate(Fade*1.42+Seed*.44-.44);",
            dict(Coverage=(alpha,"A"),Fade=(fade,""),Seed=(rand,"")),70,True)
     # Upward-facing normals approximate light transmission through fine, two-sided blades.

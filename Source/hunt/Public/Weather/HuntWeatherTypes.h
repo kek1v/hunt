@@ -101,6 +101,10 @@ struct HUNT_API FHuntWeatherVisualSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky", meta = (ClampMin = "0.0", ClampMax = "0.95"))
 	float MieAnisotropy = 0.78f;
 
+	/** Sky atmosphere ozone absorption scale enriching blue-hour twilight and deep mountain zenith. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky", meta = (ClampMin = "0.0", ClampMax = "0.02"))
+	float OtherAbsorptionScale = 0.0022f;
+
 	/** Global volumetric cloud coverage [0..1]. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float CloudCoverage = 0.25f;
@@ -116,6 +120,22 @@ struct HUNT_API FHuntWeatherVisualSettings
 	/** Primary cloud scattering albedo tint. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds")
 	FLinearColor CloudAlbedoColor = FLinearColor(0.88f, 0.90f, 0.94f, 0.36f);
+
+	/** Four-channel cloud morphology weights (Layout_CloudType: stratus, stratocumulus, cumulus, high wisps). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds")
+	FLinearColor CloudTypeWeights = FLinearColor(0.35f, 0.55f, 1.45f, 0.40f);
+
+	/** Volumetric cloud phase function controls (Phase_Controls: forward G1, back G2, blend, scale). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds")
+	FLinearColor CloudPhaseControls = FLinearColor(0.72f, -0.22f, 0.50f, 1.0f);
+
+	/** Volumetric cloud multi-scattering approximation (Multiscatter_Controls: contribution, occlusion, eccentricity, scale). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds")
+	FLinearColor CloudMultiscatterControls = FLinearColor(0.75f, 0.45f, 0.52f, 1.0f);
+
+	/** Volumetric cloud edge erosion noise octaves (Noise_Strength: macro, detail, micro, power). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds")
+	FLinearColor CloudNoiseStrength = FLinearColor(0.86f, 0.38f, 0.15f, 2.30f);
 
 	/** Altitude (km) where the volumetric cloud layer begins. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds", meta = (ClampMin = "0.3", ClampMax = "12.0"))
@@ -212,6 +232,14 @@ struct HUNT_API FHuntWeatherVisualSettings
 	/** Subtle natural bloom intensity for sunlit haze, water glint, and horizon glow. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PostProcess", meta = (ClampMin = "0.0", ClampMax = "1.5"))
 	float BloomIntensity = 0.35f;
+
+	/** Local exposure highlight compression scale (lower preserves bright cloud and sky detail). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PostProcess", meta = (ClampMin = "0.4", ClampMax = "1.0"))
+	float LocalExposureHighlightContrast = 0.78f;
+
+	/** Local exposure shadow compression scale (lower lifts dense conifer forest shadow readability). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PostProcess", meta = (ClampMin = "0.4", ClampMax = "1.0"))
+	float LocalExposureShadowContrast = 0.72f;
 
 	static FHuntWeatherVisualSettings Lerp(const FHuntWeatherVisualSettings& InA, const FHuntWeatherVisualSettings& InB, float InAlpha);
 };
@@ -379,6 +407,14 @@ struct HUNT_API FHuntWeatherSnapshot
 	/** Solar compass azimuth in degrees (0 = North/+Y or configured world North, clockwise). */
 	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Weather|Time")
 	float SunAzimuthDeg = 128.0f;
+
+	/** Lunar elevation angle above the horizon in degrees (negative below horizon). */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Weather|Time")
+	float MoonElevationDeg = -31.0f;
+
+	/** Lunar compass azimuth in degrees [0..360) clockwise from World North. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Weather|Time")
+	float MoonAzimuthDeg = 308.0f;
 
 	/** True when the sun is below civil twilight (-6 deg elevation). */
 	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Weather|Time")

@@ -27,40 +27,41 @@ def main():
     atmo = by_label.get("SurveyAtmosphere")
     require(sun and sky and atmo, "Missing SurveySun, SurveySky, or SurveyAtmosphere on L_BigHole_32km")
 
-    # 1. SurveySun: warm morning Montana key light, soft penumbra, subtle contact shadows & light shafts, DF shadows OFF.
+    # 1. SurveySun: crisp Montana morning key light, soft penumbra, subtle contact shadows & light shafts, DF shadows OFF.
     sun.modify()
     sun.set_actor_rotation(ue.Rotator(pitch=-26.0, yaw=46.0, roll=0.0), False)
     sun_c = sun.get_components_by_class(ue.DirectionalLightComponent)[0]
     sun_c.modify()
-    sun_c.set_editor_property("intensity", 8.8)
+    sun_c.set_editor_property("intensity", 9.4)
     sun_c.set_editor_property("use_temperature", True)
-    sun_c.set_editor_property("temperature", 5650.0)
-    sun_c.set_editor_property("light_source_angle", 0.72)
-    sun_c.set_editor_property("light_source_soft_angle", 0.75)
-    sun_c.set_editor_property("indirect_lighting_intensity", 1.20)
-    sun_c.set_editor_property("volumetric_scattering_intensity", 0.75)
+    sun_c.set_editor_property("temperature", 5750.0)
+    sun_c.set_editor_property("light_source_angle", 0.78)
+    sun_c.set_editor_property("light_source_soft_angle", 0.95)
+    sun_c.set_editor_property("indirect_lighting_intensity", 1.28)
+    sun_c.set_editor_property("volumetric_scattering_intensity", 0.65)
     sun_c.set_editor_property("contact_shadow_length", 0.075)
     sun_c.set_editor_property("enable_light_shaft_occlusion", True)
-    sun_c.set_editor_property("occlusion_mask_darkness", 0.28)
+    sun_c.set_editor_property("occlusion_mask_darkness", 0.30)
     sun_c.set_editor_property("use_ray_traced_distance_field_shadows", False)
 
-    # 2. SurveySky: real-time capture with natural forested lower-hemisphere ground bounce (no crushed black undersides).
+    # 2. SurveySky: real-time capture with richer forested lower-hemisphere ground bounce (no crushed conifer undersides).
     sky.modify()
     sky_c = sky.get_components_by_class(ue.SkyLightComponent)[0]
     sky_c.modify()
-    sky_c.set_editor_property("intensity", 1.12)
-    sky_c.set_editor_property("indirect_lighting_intensity", 1.18)
+    sky_c.set_editor_property("intensity", 1.38)
+    sky_c.set_editor_property("indirect_lighting_intensity", 1.28)
     sky_c.set_editor_property("real_time_capture", True)
     sky_c.set_editor_property("lower_hemisphere_is_black", True)
-    sky_c.set_editor_property("lower_hemisphere_color", ue.LinearColor(0.062, 0.068, 0.050, 1.0))
+    sky_c.set_editor_property("lower_hemisphere_color", ue.LinearColor(0.105, 0.118, 0.086, 1.0))
 
-    # 3. SurveyAtmosphere: forested Montana ground albedo, richer multi-scattering, layered mountain aerial perspective.
+    # 3. SurveyAtmosphere: forested Montana ground albedo, ozone blue-hour depth, multi-scattering & mountain aerial perspective.
     atmo.modify()
     atmo_c = atmo.get_components_by_class(ue.SkyAtmosphereComponent)[0]
     atmo_c.modify()
-    atmo_c.set_editor_property("ground_albedo", ue.Color(86, 102, 72, 255))
-    atmo_c.set_editor_property("multi_scattering_factor", 1.22)
-    atmo_c.set_editor_property("aerial_pespective_view_distance_scale", 1.18)
+    atmo_c.set_editor_property("ground_albedo", ue.Color(92, 107, 74, 255))
+    atmo_c.set_editor_property("multi_scattering_factor", 1.25)
+    atmo_c.set_editor_property("other_absorption_scale", 0.0024)
+    atmo_c.set_editor_property("aerial_pespective_view_distance_scale", 1.14)
     atmo_c.set_editor_property("height_fog_contribution", 1.0)
 
     # Save only the three external actor packages.

@@ -89,19 +89,19 @@ public:
 
 	/** Baseline daylight sun intensity (lux) scaled by preset SunIntensityScale and solar elevation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting", meta = (ClampMin = "0.5", ClampMax = "25.0"))
-	float BaseSunIntensity = 9.2f;
+	float BaseSunIntensity = 10.5f;
 
 	/** Soft night moonlight directional intensity (lux) when the sun is below the horizon. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting", meta = (ClampMin = "0.0", ClampMax = "4.0"))
-	float NightMoonIntensity = 0.45f;
+	float NightMoonIntensity = 0.24f;
 
 	/** Baseline sky light intensity scaled by preset SkyLightIntensityScale and daylight factor. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting", meta = (ClampMin = "0.1", ClampMax = "5.0"))
-	float BaseSkyLightIntensity = 1.15f;
+	float BaseSkyLightIntensity = 1.32f;
 
 	/** Minimum sky light intensity during deep night so shadows remain readable. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting", meta = (ClampMin = "0.02", ClampMax = "2.0"))
-	float NightSkyLightIntensity = 0.42f;
+	float NightSkyLightIntensity = 0.28f;
 
 	/** Rate (1/s) at which surfaces become wet at full RainIntensity = 1. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surface", meta = (ClampMin = "0.0001", ClampMax = "1.0"))
@@ -126,6 +126,10 @@ public:
 	/** Soft reference to Volumetric Cloud material (defaults to /Game/Environment/Atmosphere/MI_MontanaOvercastCloud). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Assets")
 	TSoftObjectPtr<UMaterialInterface> CloudMaterial;
+
+	/** Soft reference to twilight/starfield/moon sky dome material (/Game/Environment/Weather/M_HuntSkyDome). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Assets")
+	TSoftObjectPtr<UMaterialInterface> SkyDomeMaterial;
 
 	/** Soft reference to camera-following rain Niagara system (/Game/Environment/Weather/NS_HuntRain). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Assets")

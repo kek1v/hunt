@@ -21,6 +21,7 @@ class UMaterialInstanceDynamic;
 class UMaterialParameterCollection;
 class UNiagaraComponent;
 class UPostProcessComponent;
+class UStaticMeshComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	FHuntOnWeatherTransitionStartedSignature,
@@ -245,6 +246,7 @@ private:
 	void DestroyRuntimePresentationActors();
 
 	void EvaluateSolarArc(float InTimeHours, float& OutElevationDeg, float& OutAzimuthDeg, FVector& OutLightDirection) const;
+	void EvaluateMoonArc(float InTimeHours, float& OutElevationDeg, float& OutAzimuthDeg, FVector& OutLightDirection) const;
 	void EvaluateBlendedPresets(
 		FHuntWeatherVisualSettings& OutVisual,
 		FHuntWeatherWindSettings& OutWind,
@@ -258,7 +260,8 @@ private:
 	void UpdatePresentation(
 		float InDeltaSeconds,
 		const FHuntWeatherVisualSettings& InVisual,
-		const FVector& InSunLightDirection);
+		const FVector& InSunLightDirection,
+		const FVector& InMoonLightDirection);
 	void PushMaterialParameterCollections(const FHuntWeatherVisualSettings& InVisual);
 	void UpdatePrecipitationAndAudio(float InDeltaSeconds, const FHuntWeatherVisualSettings& InVisual);
 
@@ -283,6 +286,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> CloudMID;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SkyDomeMID;
+
 	TWeakObjectPtr<AHuntWeatherController> RegisteredController;
 	TWeakObjectPtr<ADirectionalLight> CachedSunLight;
 	TWeakObjectPtr<ASkyLight> CachedSkyLight;
@@ -292,10 +298,12 @@ private:
 	TWeakObjectPtr<AWindDirectionalSource> CachedWindSource;
 
 	TWeakObjectPtr<AActor> RuntimeRigActor;
+	TWeakObjectPtr<ADirectionalLight> OwnedMoonLight;
 	TWeakObjectPtr<AVolumetricCloud> OwnedVolumetricCloud;
 	TWeakObjectPtr<AExponentialHeightFog> OwnedHeightFog;
 	TWeakObjectPtr<AWindDirectionalSource> OwnedWindSource;
 
+	TWeakObjectPtr<UStaticMeshComponent> RuntimeSkyDomeComponent;
 	TWeakObjectPtr<UPostProcessComponent> RuntimePostProcessComponent;
 	TWeakObjectPtr<UNiagaraComponent> RainNiagaraComponent;
 	TWeakObjectPtr<UNiagaraComponent> SnowNiagaraComponent;
