@@ -98,11 +98,19 @@ FHuntWeatherVisualSettings FHuntWeatherVisualSettings::Lerp(
 	FHuntWeatherVisualSettings Out;
 	Out.SunIntensityScale = FMath::Lerp(InA.SunIntensityScale, InB.SunIntensityScale, A);
 	Out.SunTemperatureK = FMath::Lerp(InA.SunTemperatureK, InB.SunTemperatureK, A);
+	Out.SunSourceAngle = FMath::Lerp(InA.SunSourceAngle, InB.SunSourceAngle, A);
+	Out.SunSourceSoftAngle = FMath::Lerp(InA.SunSourceSoftAngle, InB.SunSourceSoftAngle, A);
+	Out.SunIndirectLightingIntensity = FMath::Lerp(InA.SunIndirectLightingIntensity, InB.SunIndirectLightingIntensity, A);
+	Out.LightShaftIntensity = FMath::Lerp(InA.LightShaftIntensity, InB.LightShaftIntensity, A);
 	Out.SunVolumetricScattering = FMath::Lerp(InA.SunVolumetricScattering, InB.SunVolumetricScattering, A);
 	Out.SunCloudShadowStrength = FMath::Lerp(InA.SunCloudShadowStrength, InB.SunCloudShadowStrength, A);
 	Out.SkyLightIntensityScale = FMath::Lerp(InA.SkyLightIntensityScale, InB.SkyLightIntensityScale, A);
 	Out.SkyLightColorTint = FMath::Lerp(InA.SkyLightColorTint, InB.SkyLightColorTint, A);
 	Out.SkyLightVolumetricScattering = FMath::Lerp(InA.SkyLightVolumetricScattering, InB.SkyLightVolumetricScattering, A);
+	Out.SkyLightIndirectIntensity = FMath::Lerp(InA.SkyLightIndirectIntensity, InB.SkyLightIndirectIntensity, A);
+	Out.LowerHemisphereBounceColor = FMath::Lerp(InA.LowerHemisphereBounceColor, InB.LowerHemisphereBounceColor, A);
+	Out.CloudAmbientOcclusionStrength = FMath::Lerp(InA.CloudAmbientOcclusionStrength, InB.CloudAmbientOcclusionStrength, A);
+	Out.AerialPerspectiveScale = FMath::Lerp(InA.AerialPerspectiveScale, InB.AerialPerspectiveScale, A);
 	Out.RayleighScatteringScale = FMath::Lerp(InA.RayleighScatteringScale, InB.RayleighScatteringScale, A);
 	Out.MieScatteringScale = FMath::Lerp(InA.MieScatteringScale, InB.MieScatteringScale, A);
 	Out.MieAnisotropy = FMath::Lerp(InA.MieAnisotropy, InB.MieAnisotropy, A);
@@ -132,6 +140,8 @@ FHuntWeatherVisualSettings FHuntWeatherVisualSettings::Lerp(
 	Out.ExposureBiasOffset = FMath::Lerp(InA.ExposureBiasOffset, InB.ExposureBiasOffset, A);
 	Out.SaturationScale = FMath::Lerp(InA.SaturationScale, InB.SaturationScale, A);
 	Out.ContrastScale = FMath::Lerp(InA.ContrastScale, InB.ContrastScale, A);
+	Out.WhiteTempK = FMath::Lerp(InA.WhiteTempK, InB.WhiteTempK, A);
+	Out.BloomIntensity = FMath::Lerp(InA.BloomIntensity, InB.BloomIntensity, A);
 	return Out;
 }
 
@@ -218,12 +228,20 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.MaxDurationRealSeconds = 600.0f;
 
 		Entry.Visual.SunIntensityScale = 1.0f;
-		Entry.Visual.SunTemperatureK = 5950.0f;
+		Entry.Visual.SunTemperatureK = 5850.0f;
+		Entry.Visual.SunSourceAngle = 0.54f;
+		Entry.Visual.SunSourceSoftAngle = 0.45f;
+		Entry.Visual.SunIndirectLightingIntensity = 1.24f;
+		Entry.Visual.LightShaftIntensity = 0.65f;
 		Entry.Visual.SunVolumetricScattering = 0.85f;
 		Entry.Visual.SunCloudShadowStrength = 0.50f;
-		Entry.Visual.SkyLightIntensityScale = 1.0f;
-		Entry.Visual.SkyLightColorTint = FLinearColor(0.95f, 0.98f, 1.02f, 1.0f);
+		Entry.Visual.SkyLightIntensityScale = 1.02f;
+		Entry.Visual.SkyLightColorTint = FLinearColor(0.94f, 0.98f, 1.03f, 1.0f);
 		Entry.Visual.SkyLightVolumetricScattering = 0.95f;
+		Entry.Visual.SkyLightIndirectIntensity = 1.12f;
+		Entry.Visual.LowerHemisphereBounceColor = FLinearColor(0.068f, 0.074f, 0.052f, 1.0f);
+		Entry.Visual.CloudAmbientOcclusionStrength = 0.15f;
+		Entry.Visual.AerialPerspectiveScale = 1.12f;
 		Entry.Visual.RayleighScatteringScale = 0.0331f;
 		Entry.Visual.MieScatteringScale = 0.0028f;
 		Entry.Visual.MieAnisotropy = 0.82f;
@@ -245,8 +263,10 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.Visual.LocalFogIntensityScale = 0.15f;
 		Entry.Visual.GroundFogDensity = 0.002f;
 		Entry.Visual.ExposureBiasOffset = 0.0f;
-		Entry.Visual.SaturationScale = 1.03f;
+		Entry.Visual.SaturationScale = 1.02f;
 		Entry.Visual.ContrastScale = 1.02f;
+		Entry.Visual.WhiteTempK = 6550.0f;
+		Entry.Visual.BloomIntensity = 0.36f;
 
 		Entry.Wind.BaseSpeedMps = 2.0f;
 		Entry.Wind.GustSpeedAddMps = 1.2f;
@@ -279,11 +299,19 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 
 		Entry.Visual.SunIntensityScale = 0.84f;
 		Entry.Visual.SunTemperatureK = 5850.0f;
+		Entry.Visual.SunSourceAngle = 0.95f;
+		Entry.Visual.SunSourceSoftAngle = 1.15f;
+		Entry.Visual.SunIndirectLightingIntensity = 1.16f;
+		Entry.Visual.LightShaftIntensity = 0.45f;
 		Entry.Visual.SunVolumetricScattering = 0.65f;
 		Entry.Visual.SunCloudShadowStrength = 0.72f;
-		Entry.Visual.SkyLightIntensityScale = 1.02f;
-		Entry.Visual.SkyLightColorTint = FLinearColor(0.92f, 0.95f, 1.0f, 1.0f);
+		Entry.Visual.SkyLightIntensityScale = 1.05f;
+		Entry.Visual.SkyLightColorTint = FLinearColor(0.92f, 0.96f, 1.01f, 1.0f);
 		Entry.Visual.SkyLightVolumetricScattering = 1.0f;
+		Entry.Visual.SkyLightIndirectIntensity = 1.18f;
+		Entry.Visual.LowerHemisphereBounceColor = FLinearColor(0.060f, 0.066f, 0.050f, 1.0f);
+		Entry.Visual.CloudAmbientOcclusionStrength = 0.38f;
+		Entry.Visual.AerialPerspectiveScale = 1.20f;
 		Entry.Visual.RayleighScatteringScale = 0.031f;
 		Entry.Visual.MieScatteringScale = 0.0042f;
 		Entry.Visual.MieAnisotropy = 0.74f;
@@ -307,6 +335,8 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.Visual.ExposureBiasOffset = 0.0f;
 		Entry.Visual.SaturationScale = 1.0f;
 		Entry.Visual.ContrastScale = 1.0f;
+		Entry.Visual.WhiteTempK = 6480.0f;
+		Entry.Visual.BloomIntensity = 0.38f;
 
 		Entry.Wind.BaseSpeedMps = 3.6f;
 		Entry.Wind.GustSpeedAddMps = 2.4f;
@@ -338,13 +368,21 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.MinDurationRealSeconds = 240.0f;
 		Entry.MaxDurationRealSeconds = 480.0f;
 
-		Entry.Visual.SunIntensityScale = 0.32f;
-		Entry.Visual.SunTemperatureK = 6400.0f;
+		Entry.Visual.SunIntensityScale = 0.36f;
+		Entry.Visual.SunTemperatureK = 6350.0f;
+		Entry.Visual.SunSourceAngle = 3.2f;
+		Entry.Visual.SunSourceSoftAngle = 4.0f;
+		Entry.Visual.SunIndirectLightingIntensity = 1.08f;
+		Entry.Visual.LightShaftIntensity = 0.0f;
 		Entry.Visual.SunVolumetricScattering = 0.22f;
-		Entry.Visual.SunCloudShadowStrength = 0.85f;
-		Entry.Visual.SkyLightIntensityScale = 1.08f;
-		Entry.Visual.SkyLightColorTint = FLinearColor(0.84f, 0.88f, 0.94f, 1.0f);
+		Entry.Visual.SunCloudShadowStrength = 0.62f;
+		Entry.Visual.SkyLightIntensityScale = 1.42f;
+		Entry.Visual.SkyLightColorTint = FLinearColor(0.90f, 0.93f, 0.97f, 1.0f);
 		Entry.Visual.SkyLightVolumetricScattering = 1.15f;
+		Entry.Visual.SkyLightIndirectIntensity = 1.32f;
+		Entry.Visual.LowerHemisphereBounceColor = FLinearColor(0.062f, 0.068f, 0.066f, 1.0f);
+		Entry.Visual.CloudAmbientOcclusionStrength = 0.28f;
+		Entry.Visual.AerialPerspectiveScale = 1.35f;
 		Entry.Visual.RayleighScatteringScale = 0.024f;
 		Entry.Visual.MieScatteringScale = 0.0085f;
 		Entry.Visual.MieAnisotropy = 0.35f;
@@ -365,9 +403,11 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.Visual.FogAlbedoColor = FLinearColor(0.76f, 0.79f, 0.84f, 1.0f);
 		Entry.Visual.LocalFogIntensityScale = 0.85f;
 		Entry.Visual.GroundFogDensity = 0.010f;
-		Entry.Visual.ExposureBiasOffset = -0.05f;
-		Entry.Visual.SaturationScale = 0.92f;
+		Entry.Visual.ExposureBiasOffset = 0.05f;
+		Entry.Visual.SaturationScale = 0.94f;
 		Entry.Visual.ContrastScale = 0.98f;
+		Entry.Visual.WhiteTempK = 6420.0f;
+		Entry.Visual.BloomIntensity = 0.24f;
 
 		Entry.Wind.BaseSpeedMps = 4.5f;
 		Entry.Wind.GustSpeedAddMps = 2.8f;
@@ -401,11 +441,19 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 
 		Entry.Visual.SunIntensityScale = 0.22f;
 		Entry.Visual.SunTemperatureK = 6500.0f;
+		Entry.Visual.SunSourceAngle = 4.2f;
+		Entry.Visual.SunSourceSoftAngle = 5.0f;
+		Entry.Visual.SunIndirectLightingIntensity = 0.95f;
+		Entry.Visual.LightShaftIntensity = 0.0f;
 		Entry.Visual.SunVolumetricScattering = 0.20f;
 		Entry.Visual.SunCloudShadowStrength = 0.65f;
-		Entry.Visual.SkyLightIntensityScale = 1.04f;
-		Entry.Visual.SkyLightColorTint = FLinearColor(0.84f, 0.87f, 0.91f, 1.0f);
+		Entry.Visual.SkyLightIntensityScale = 1.35f;
+		Entry.Visual.SkyLightColorTint = FLinearColor(0.89f, 0.92f, 0.95f, 1.0f);
 		Entry.Visual.SkyLightVolumetricScattering = 1.25f;
+		Entry.Visual.SkyLightIndirectIntensity = 1.34f;
+		Entry.Visual.LowerHemisphereBounceColor = FLinearColor(0.062f, 0.068f, 0.072f, 1.0f);
+		Entry.Visual.CloudAmbientOcclusionStrength = 0.26f;
+		Entry.Visual.AerialPerspectiveScale = 1.55f;
 		Entry.Visual.RayleighScatteringScale = 0.020f;
 		Entry.Visual.MieScatteringScale = 0.020f;
 		Entry.Visual.MieAnisotropy = 0.15f;
@@ -430,6 +478,8 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.Visual.ExposureBiasOffset = -0.05f;
 		Entry.Visual.SaturationScale = 0.86f;
 		Entry.Visual.ContrastScale = 0.95f;
+		Entry.Visual.WhiteTempK = 6150.0f;
+		Entry.Visual.BloomIntensity = 0.30f;
 
 		Entry.Wind.BaseSpeedMps = 1.1f;
 		Entry.Wind.GustSpeedAddMps = 0.7f;
@@ -462,11 +512,19 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 
 		Entry.Visual.SunIntensityScale = 0.22f;
 		Entry.Visual.SunTemperatureK = 6600.0f;
+		Entry.Visual.SunSourceAngle = 3.8f;
+		Entry.Visual.SunSourceSoftAngle = 4.6f;
+		Entry.Visual.SunIndirectLightingIntensity = 0.92f;
+		Entry.Visual.LightShaftIntensity = 0.0f;
 		Entry.Visual.SunVolumetricScattering = 0.18f;
-		Entry.Visual.SunCloudShadowStrength = 0.88f;
-		Entry.Visual.SkyLightIntensityScale = 0.92f;
-		Entry.Visual.SkyLightColorTint = FLinearColor(0.78f, 0.84f, 0.92f, 1.0f);
+		Entry.Visual.SunCloudShadowStrength = 0.84f;
+		Entry.Visual.SkyLightIntensityScale = 1.18f;
+		Entry.Visual.SkyLightColorTint = FLinearColor(0.84f, 0.89f, 0.95f, 1.0f);
 		Entry.Visual.SkyLightVolumetricScattering = 1.15f;
+		Entry.Visual.SkyLightIndirectIntensity = 1.26f;
+		Entry.Visual.LowerHemisphereBounceColor = FLinearColor(0.048f, 0.054f, 0.060f, 1.0f);
+		Entry.Visual.CloudAmbientOcclusionStrength = 0.34f;
+		Entry.Visual.AerialPerspectiveScale = 1.42f;
 		Entry.Visual.RayleighScatteringScale = 0.020f;
 		Entry.Visual.MieScatteringScale = 0.013f;
 		Entry.Visual.MieAnisotropy = 0.22f;
@@ -492,6 +550,8 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.Visual.ExposureBiasOffset = -0.10f;
 		Entry.Visual.SaturationScale = 0.88f;
 		Entry.Visual.ContrastScale = 0.98f;
+		Entry.Visual.WhiteTempK = 6050.0f;
+		Entry.Visual.BloomIntensity = 0.26f;
 
 		Entry.Wind.BaseSpeedMps = 5.4f;
 		Entry.Wind.GustSpeedAddMps = 3.2f;
@@ -523,13 +583,21 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.MinDurationRealSeconds = 150.0f;
 		Entry.MaxDurationRealSeconds = 320.0f;
 
-		Entry.Visual.SunIntensityScale = 0.13f;
+		Entry.Visual.SunIntensityScale = 0.14f;
 		Entry.Visual.SunTemperatureK = 6800.0f;
+		Entry.Visual.SunSourceAngle = 4.8f;
+		Entry.Visual.SunSourceSoftAngle = 5.5f;
+		Entry.Visual.SunIndirectLightingIntensity = 0.85f;
+		Entry.Visual.LightShaftIntensity = 0.0f;
 		Entry.Visual.SunVolumetricScattering = 0.12f;
-		Entry.Visual.SunCloudShadowStrength = 0.94f;
-		Entry.Visual.SkyLightIntensityScale = 0.76f;
-		Entry.Visual.SkyLightColorTint = FLinearColor(0.68f, 0.75f, 0.84f, 1.0f);
+		Entry.Visual.SunCloudShadowStrength = 0.88f;
+		Entry.Visual.SkyLightIntensityScale = 1.02f;
+		Entry.Visual.SkyLightColorTint = FLinearColor(0.76f, 0.82f, 0.90f, 1.0f);
 		Entry.Visual.SkyLightVolumetricScattering = 1.2f;
+		Entry.Visual.SkyLightIndirectIntensity = 1.22f;
+		Entry.Visual.LowerHemisphereBounceColor = FLinearColor(0.038f, 0.044f, 0.052f, 1.0f);
+		Entry.Visual.CloudAmbientOcclusionStrength = 0.40f;
+		Entry.Visual.AerialPerspectiveScale = 1.55f;
 		Entry.Visual.RayleighScatteringScale = 0.016f;
 		Entry.Visual.MieScatteringScale = 0.018f;
 		Entry.Visual.MieAnisotropy = 0.16f;
@@ -552,9 +620,11 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.Visual.GroundFogDensity = 0.014f;
 		Entry.Visual.RainIntensity = 0.85f;
 		Entry.Visual.TargetWetness = 1.0f;
-		Entry.Visual.ExposureBiasOffset = -0.18f;
-		Entry.Visual.SaturationScale = 0.82f;
+		Entry.Visual.ExposureBiasOffset = -0.16f;
+		Entry.Visual.SaturationScale = 0.84f;
 		Entry.Visual.ContrastScale = 1.01f;
+		Entry.Visual.WhiteTempK = 5950.0f;
+		Entry.Visual.BloomIntensity = 0.24f;
 
 		Entry.Wind.BaseSpeedMps = 8.8f;
 		Entry.Wind.GustSpeedAddMps = 5.5f;
@@ -587,11 +657,19 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 
 		Entry.Visual.SunIntensityScale = 0.12f;
 		Entry.Visual.SunTemperatureK = 7000.0f;
+		Entry.Visual.SunSourceAngle = 5.5f;
+		Entry.Visual.SunSourceSoftAngle = 6.0f;
+		Entry.Visual.SunIndirectLightingIntensity = 0.80f;
+		Entry.Visual.LightShaftIntensity = 0.0f;
 		Entry.Visual.SunVolumetricScattering = 0.10f;
 		Entry.Visual.SunCloudShadowStrength = 0.82f;
-		Entry.Visual.SkyLightIntensityScale = 0.72f;
-		Entry.Visual.SkyLightColorTint = FLinearColor(0.62f, 0.70f, 0.82f, 1.0f);
+		Entry.Visual.SkyLightIntensityScale = 0.92f;
+		Entry.Visual.SkyLightColorTint = FLinearColor(0.68f, 0.75f, 0.86f, 1.0f);
 		Entry.Visual.SkyLightVolumetricScattering = 1.25f;
+		Entry.Visual.SkyLightIndirectIntensity = 1.20f;
+		Entry.Visual.LowerHemisphereBounceColor = FLinearColor(0.030f, 0.036f, 0.048f, 1.0f);
+		Entry.Visual.CloudAmbientOcclusionStrength = 0.46f;
+		Entry.Visual.AerialPerspectiveScale = 1.65f;
 		Entry.Visual.RayleighScatteringScale = 0.014f;
 		Entry.Visual.MieScatteringScale = 0.020f;
 		Entry.Visual.MieAnisotropy = 0.14f;
@@ -616,9 +694,11 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.Visual.LightningFrequencyPerMin = 3.2f;
 		Entry.Visual.LightningMinIntervalSec = 7.0f;
 		Entry.Visual.TargetWetness = 1.0f;
-		Entry.Visual.ExposureBiasOffset = -0.25f;
-		Entry.Visual.SaturationScale = 0.76f;
+		Entry.Visual.ExposureBiasOffset = -0.22f;
+		Entry.Visual.SaturationScale = 0.78f;
 		Entry.Visual.ContrastScale = 1.04f;
+		Entry.Visual.WhiteTempK = 5850.0f;
+		Entry.Visual.BloomIntensity = 0.28f;
 
 		Entry.Wind.BaseSpeedMps = 12.0f;
 		Entry.Wind.GustSpeedAddMps = 8.5f;
@@ -651,11 +731,19 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 
 		Entry.Visual.SunIntensityScale = 0.28f;
 		Entry.Visual.SunTemperatureK = 7000.0f;
+		Entry.Visual.SunSourceAngle = 3.6f;
+		Entry.Visual.SunSourceSoftAngle = 4.5f;
+		Entry.Visual.SunIndirectLightingIntensity = 1.10f;
+		Entry.Visual.LightShaftIntensity = 0.0f;
 		Entry.Visual.SunVolumetricScattering = 0.20f;
-		Entry.Visual.SunCloudShadowStrength = 0.78f;
-		Entry.Visual.SkyLightIntensityScale = 1.12f;
-		Entry.Visual.SkyLightColorTint = FLinearColor(0.88f, 0.93f, 1.0f, 1.0f);
+		Entry.Visual.SunCloudShadowStrength = 0.76f;
+		Entry.Visual.SkyLightIntensityScale = 1.42f;
+		Entry.Visual.SkyLightColorTint = FLinearColor(0.90f, 0.94f, 1.0f, 1.0f);
 		Entry.Visual.SkyLightVolumetricScattering = 1.25f;
+		Entry.Visual.SkyLightIndirectIntensity = 1.34f;
+		Entry.Visual.LowerHemisphereBounceColor = FLinearColor(0.095f, 0.102f, 0.118f, 1.0f);
+		Entry.Visual.CloudAmbientOcclusionStrength = 0.28f;
+		Entry.Visual.AerialPerspectiveScale = 1.40f;
 		Entry.Visual.RayleighScatteringScale = 0.022f;
 		Entry.Visual.MieScatteringScale = 0.015f;
 		Entry.Visual.MieAnisotropy = 0.18f;
@@ -680,8 +768,10 @@ void UHuntWeatherProfile::PopulateDefaultMontanaPresets()
 		Entry.Visual.TargetWetness = 0.15f;
 		Entry.Visual.TargetSnowAccumulation = 0.85f;
 		Entry.Visual.ExposureBiasOffset = 0.05f;
-		Entry.Visual.SaturationScale = 0.84f;
+		Entry.Visual.SaturationScale = 0.85f;
 		Entry.Visual.ContrastScale = 0.97f;
+		Entry.Visual.WhiteTempK = 6100.0f;
+		Entry.Visual.BloomIntensity = 0.34f;
 
 		Entry.Wind.BaseSpeedMps = 4.2f;
 		Entry.Wind.GustSpeedAddMps = 3.0f;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Character/HuntCharacter.h"
+#include "HuntCharacterMovementComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Weapons/HuntWinchesterComponent.h"
 #include "Weapons/HuntGripAnimInstance.h"
@@ -23,11 +24,14 @@
 #include "Interaction/HuntInteractionComponent.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "Water/HuntRiverHydrologyProfile.h"
+#include "Water/HuntWaterBody.h"
 #include "Water/HuntWaterSubsystem.h"
 #include "Weather/HuntWeatherSubsystem.h"
 #include "Wildlife/HuntFoliageInteractionSubsystem.h"
 
-AHuntCharacter::AHuntCharacter()
+AHuntCharacter::AHuntCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UHuntCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
@@ -957,6 +961,7 @@ void AHuntCharacter::UpdateWaterInteraction(float InDeltaSeconds)
 	UHuntWaterSubsystem* WaterSubsystem = World->GetSubsystem<UHuntWaterSubsystem>();
 	FHuntWaterQueryResult WaterQuery;
 	const bool bInWaterFootprint = WaterSubsystem && WaterSubsystem->QueryWaterAtLocation(FeetLoc, WaterQuery);
+	const bool bRiverGrid = WaterQuery.WaterBody.IsValid() && WaterQuery.WaterBody->GetWaterBodyType() == EHuntWaterBodyType::RiverGrid;
 
 	const EHuntWaterState PrevState = CurrentWaterState;
 	if (bInWaterFootprint && WaterQuery.ImmersionDepth > 0.0f)
@@ -964,6 +969,12 @@ void AHuntCharacter::UpdateWaterInteraction(float InDeltaSeconds)
 		CurrentWaterDepth = WaterQuery.ImmersionDepth;
 		CurrentWaterSurfaceZ = WaterQuery.SurfaceHeightZ;
 		CurrentWaterFlowVelocity = WaterQuery.FlowVelocity;
+		if (bRiverGrid)
+		{
+			const float MeanScale = WaterSubsystem->GetHydrologyProfile()->EvaluateImmersedVelocityScale(
+				CurrentWaterDepth, WaterQuery.WaterColumnDepth);
+			CurrentWaterFlowVelocity = WaterQuery.SurfaceFlowVelocity * MeanScale;
+		}
 
 		// Hysteresis prevents rapid walking/swimming oscillation near shoreline depth threshold.
 		const bool bWasSwimming = (PrevState == EHuntWaterState::Swimming);
@@ -1028,8 +1039,10 @@ void AHuntCharacter::UpdateWaterInteraction(float InDeltaSeconds)
 		OnWaterStateChanged.Broadcast(CurrentWaterState, PrevState);
 	}
 
-	// Rhythmic splash events while moving in water
-	const double Speed2D = GetVelocity().Size2D();
+	// A passive swimmer drifting with the current should not emit rhythmic strokes.
+	const FVector StrokeVelocity = bRiverGrid && CurrentWaterState == EHuntWaterState::Swimming
+		? GetVelocity() - CurrentWaterFlowVelocity * CurrentSwimFactor : GetVelocity();
+	const double Speed2D = StrokeVelocity.Size2D();
 	if (CurrentWaterState != EHuntWaterState::Dry && Speed2D > 40.0 && (CurrentTime - LastWaterSplashTime >= static_cast<double>(WaterSplashCooldown)))
 	{
 		LastWaterSplashTime = CurrentTime;
@@ -1038,9 +1051,15 @@ void AHuntCharacter::UpdateWaterInteraction(float InDeltaSeconds)
 		OnWaterSplash.Broadcast(SplashLoc, StepAlpha);
 		if (WaterSubsystem)
 		{
-			const FVector ImpactVel(GetVelocity().X * 0.3, GetVelocity().Y * 0.3, -FMath::Lerp(70.0f, 190.0f, StepAlpha));
+			const FVector ImpactVel(StrokeVelocity.X * 0.3, StrokeVelocity.Y * 0.3, -FMath::Lerp(70.0f, 190.0f, StepAlpha));
 			WaterSubsystem->RegisterWaterImpact(SplashLoc, ImpactVel, (CurrentWaterState == EHuntWaterState::Swimming) ? 62.0f : 42.0f);
 		}
+	}
+
+	UHuntCharacterMovementComponent* RiverMovement = Cast<UHuntCharacterMovementComponent>(MoveComp);
+	if (RiverMovement && PrevState != EHuntWaterState::Dry && (!bRiverGrid || CurrentWaterState == EHuntWaterState::Dry))
+	{
+		RiverMovement->ClearRiverCurrent();
 	}
 
 	// Apply river current advection & swimming surface buoyancy spring
@@ -1057,7 +1076,11 @@ void AHuntCharacter::UpdateWaterInteraction(float InDeltaSeconds)
 		}
 
 		const FVector TargetFlow = FVector(CurrentWaterFlowVelocity.X, CurrentWaterFlowVelocity.Y, 0.0) * CurrentFactor;
-		if (!TargetFlow.IsNearlyZero(1.0))
+		if (bRiverGrid && RiverMovement)
+		{
+			RiverMovement->SetRiverCurrent(TargetFlow, CurrentVelocityCoupling);
+		}
+		else if (!TargetFlow.IsNearlyZero(1.0))
 		{
 			const float BlendAlpha = FMath::Clamp(InDeltaSeconds * CurrentVelocityCoupling * CurrentFactor, 0.0f, 1.0f);
 			MoveComp->Velocity.X += TargetFlow.X * BlendAlpha;

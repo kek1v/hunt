@@ -37,6 +37,22 @@ struct HUNT_API FHuntWeatherVisualSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun", meta = (ClampMin = "2000.0", ClampMax = "10000.0"))
 	float SunTemperatureK = 5900.0f;
 
+	/** Angular diameter (deg) of the sun disk controlling shadow penumbra crispness (larger = softer overcast shadows). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun", meta = (ClampMin = "0.2", ClampMax = "12.0"))
+	float SunSourceAngle = 0.54f;
+
+	/** Soft penumbra angle (deg) around the sun disk for VSM shadow softening. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun", meta = (ClampMin = "0.0", ClampMax = "12.0"))
+	float SunSourceSoftAngle = 0.45f;
+
+	/** Lumen GI bounce multiplier driven by the directional sun light. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun", meta = (ClampMin = "0.0", ClampMax = "3.0"))
+	float SunIndirectLightingIntensity = 1.15f;
+
+	/** Crepuscular light shaft intensity [0..1] when sun breaks through trees (0 in overcast/storm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float LightShaftIntensity = 0.45f;
+
 	/** Volumetric fog scattering intensity on the primary directional light. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun", meta = (ClampMin = "0.0", ClampMax = "4.0"))
 	float SunVolumetricScattering = 0.65f;
@@ -56,6 +72,22 @@ struct HUNT_API FHuntWeatherVisualSettings
 	/** Volumetric fog scattering intensity on the sky light. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky", meta = (ClampMin = "0.0", ClampMax = "4.0"))
 	float SkyLightVolumetricScattering = 1.0f;
+
+	/** Sky light indirect GI bounce multiplier (lifts dense conifer shadow readability). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky", meta = (ClampMin = "0.2", ClampMax = "3.0"))
+	float SkyLightIndirectIntensity = 1.15f;
+
+	/** Subtle lower-hemisphere ground bounce color replacing crushed pure-black undersides. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky")
+	FLinearColor LowerHemisphereBounceColor = FLinearColor(0.058f, 0.065f, 0.050f, 1.0f);
+
+	/** Volumetric cloud ambient occlusion strength applied onto the sky light [0..1]. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CloudAmbientOcclusionStrength = 0.35f;
+
+	/** Aerial perspective view-distance multiplier enhancing distant mountain ridge depth. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky", meta = (ClampMin = "0.5", ClampMax = "3.0"))
+	float AerialPerspectiveScale = 1.15f;
 
 	/** Sky atmosphere Rayleigh scattering scale (blue sky clarity). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky", meta = (ClampMin = "0.0", ClampMax = "2.0"))
@@ -172,6 +204,14 @@ struct HUNT_API FHuntWeatherVisualSettings
 	/** Post-process global color contrast multiplier. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PostProcess", meta = (ClampMin = "0.8", ClampMax = "1.2"))
 	float ContrastScale = 1.0f;
+
+	/** Post-process white balance temperature in Kelvin. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PostProcess", meta = (ClampMin = "4500.0", ClampMax = "8500.0"))
+	float WhiteTempK = 6500.0f;
+
+	/** Subtle natural bloom intensity for sunlit haze, water glint, and horizon glow. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PostProcess", meta = (ClampMin = "0.0", ClampMax = "1.5"))
+	float BloomIntensity = 0.35f;
 
 	static FHuntWeatherVisualSettings Lerp(const FHuntWeatherVisualSettings& InA, const FHuntWeatherVisualSettings& InB, float InAlpha);
 };
@@ -550,6 +590,44 @@ struct HUNT_API FHuntWeatherSaveState
 
 	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather|Save")
 	bool bTimeProgressionEnabled = true;
+};
+
+/**
+ * Optional manual visual overrides applied on top of the blended weather preset (e.g. from the in-game settings menu).
+ */
+USTRUCT(BlueprintType)
+struct HUNT_API FHuntWeatherVisualOverrides
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather")
+	bool bOverrideCloudCoverage = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CloudCoverage = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather")
+	bool bOverrideFogDensity = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather", meta = (ClampMin = "0.0005", ClampMax = "0.04"))
+	float FogDensity = 0.004f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather")
+	bool bOverrideRainIntensity = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float RainIntensity = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather")
+	bool bOverrideSnowIntensity = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Weather", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SnowIntensity = 0.0f;
+
+	bool HasAnyOverride() const
+	{
+		return bOverrideCloudCoverage || bOverrideFogDensity || bOverrideRainIntensity || bOverrideSnowIntensity;
+	}
 };
 
 namespace HuntWeather

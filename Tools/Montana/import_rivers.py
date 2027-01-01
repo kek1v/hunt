@@ -5,8 +5,8 @@ Applies:
    and 4096x4096 atlases (`T_BigHoleRiverbed`, `T_BigHoleWaterAux`, updated `T_BigHoleBiomes`).
 2. In-place rebuild of `M_BigHoleForest`: pixel-exact `PosWS.z - WaterZ` shoreline (zero oval
    staircase blobs!), rich dark organic river silt, gravel, cobbles, and non-periodic anti-tiling.
-3. In-place rebuild of `M_BigHoleRiver`: calibrated for deepened channels (0.2-4.3 m),
-   3-octave anti-tiling flow normals, silty turbidity, and delicate crest/wake/confluence foam.
+3. In-place rebuild of `M_BigHoleRiver` with weather, flow, impact and wake response.
+   Use HUNT_RIVERS_MATERIAL_ONLY=1 to update just the material and its impact parameters.
    Does NOT alter `M_BigHoleSpring` or `BigHole_Falls`.
 4. Synchronized Landscape `Valley_Ridges` heights, `BigHole_Current` RiverGrid, and modified `SM_BigHole_*` tiles.
 5. World Partition `RiverDetail_<row>_<col>` HISM actors (`runtime_grid="Forest"`, 21 Nanite rock/cobble meshes x 4 tones).
@@ -504,14 +504,37 @@ return lerp(0.18, lerp(0.24, 0.36, RB.b), wetAmt);
 
 
 def update_river_material(water_aux_tex: ue.Texture2D) -> ue.Material:
-    """Rebuild M_BigHoleRiver IN-PLACE for deepened channels (0.2-4.3 m), silty turbidity,
-    silky anti-tiling flow ripples, and delicate selective foam. Preserves M_BigHoleSpring."""
+    """Rebuild the shared river material without modifying the spring, water meshes or level."""
+    surface_code = (HERE / "river_surface.hlsl").read_text(encoding="utf-8")
+    light_code = (HERE / "river_bed_light.hlsl").read_text(encoding="utf-8")
+    water = ue.load_asset("/Game/Environment/Materials/MPC_HuntWater")
+    weather = ue.load_asset("/Game/Environment/Weather/MPC_HuntWeather")
+    waves_a = ue.load_asset("/Water/Textures/Normals/T_Water_TilingNormal_Waves_02")
     m = ue.load_asset(RIVER_MAT)
-    require(m is not None, f"Missing {RIVER_MAT}")
+    require(all((m, water, weather, waves_a, water_aux_tex)), "Missing river material, collection or texture")
+
+    def names(collection, kind):
+        return {str(p.get_editor_property("parameter_name")) for p in collection.get_editor_property(kind)}
+
+    vectors = names(water, "vector_parameters")
+    require({"PlayerWaterPos", "PlayerWaterVel"} <= vectors, "Missing player water parameters")
+    require("WindVelocity" in names(weather, "vector_parameters")
+            and {"RainIntensity", "TimeOfDay", "CloudCoverage"} <= names(weather, "scalar_parameters"),
+            "Missing river weather parameters")
+    impact_names = [f"RiverImpact{i}" for i in range(4)]
+    extra = [props(ue.CollectionVectorParameter(), parameter_name=name, default_value=ue.LinearColor(0, 0, 0, 0))
+             for name in impact_names if name not in vectors]
+    if extra:
+        water.modify()
+        water.set_editor_property("vector_parameters", list(water.get_editor_property("vector_parameters")) + extra)
+        require(ASSETS.save_loaded_asset(water), "MPC_HuntWater save failed")
+
     m.modify()
     LIB.delete_all_material_expressions(m)
+    slw = LIB.create_material_expression(m, ue.MaterialExpressionSingleLayerWaterMaterialOutput, -160, 880)
     m.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_SINGLE_LAYER_WATER)
     m.set_editor_property("tangent_space_normal", False)
+    m.set_editor_property("refraction_method", ue.RefractionMode.RM_PIXEL_NORMAL_OFFSET)
 
     def node(cls, x, y, **kw):
         return props(LIB.create_material_expression(m, cls, x, y), **kw)
@@ -535,9 +558,6 @@ def update_river_material(water_aux_tex: ue.Texture2D) -> ue.Material:
     clock = node(ue.MaterialExpressionTime, -1850, 460)
     flow_uv = node(ue.MaterialExpressionTextureCoordinate, -1850, 620, coordinate_index=1)
 
-    waves_a = ue.load_asset("/Water/Textures/Normals/T_Water_TilingNormal_Waves_02")
-    require(waves_a is not None, "Missing wave normal texture")
-
     ripples = node(ue.MaterialExpressionTextureObject, -1850, 800, texture=waves_a, sampler_type=ST.SAMPLERTYPE_NORMAL)
     aux_tex = node(ue.MaterialExpressionTextureObject, -1850, 1200, texture=water_aux_tex, sampler_type=ST.SAMPLERTYPE_MASKS)
 
@@ -549,112 +569,51 @@ def update_river_material(water_aux_tex: ue.Texture2D) -> ue.Material:
         -1350, 1180, CT.CMOT_FLOAT4,
     )
 
-    foam_code = """
-float2 p = RiverPos.xy * 0.01;
-float2 v = CurrentXY.xy;
-float riffle = Aux.g;
-float wake = Aux.b;
-float camDist = length(RiverPos.xyz - CamPos.xyz) * 0.01;
+    def parameter(collection, name, y):
+        return node(ue.MaterialExpressionCollectionParameter, -1870, y, collection=collection, parameter_name=name)
 
-// Spatially CONSTANT phase clock -> zero banding/stripes!
-float t = RiverTime * 0.34;
-float a = frac(t), b = frac(t + 0.5);
-float w = abs(2.0 * a - 1.0);
-w = w * w * (3.0 - 2.0 * w);
-
-float2 f = v * 2.3;
-float2 qa = p - f * (a - 0.5);
-float2 qb = p - f * (b - 0.5);
-float2x2 rot1 = float2x2(0.8387, 0.5446, -0.5446, 0.8387);
-
-float2 g1 = lerp(Texture2DSample(Ripples, RipplesSampler, qa / 5.4).rg,
-                 Texture2DSample(Ripples, RipplesSampler, qb / 5.4).rg, w) * 2.0 - 1.0;
-float2 g2 = lerp(Texture2DSample(Ripples, RipplesSampler, mul(rot1, qa) / 1.95).rg,
-                 Texture2DSample(Ripples, RipplesSampler, mul(rot1, qb) / 1.95).rg, w) * 2.0 - 1.0;
-float2 g3 = lerp(Texture2DSample(Ripples, RipplesSampler, qa.yx / 0.78).rg,
-                 Texture2DSample(Ripples, RipplesSampler, qb.yx / 0.78).rg, w) * 2.0 - 1.0;
-float crest = saturate(length(g1) * 0.42 + length(g2) * 0.52 + length(g3) * 0.34);
-float lace = smoothstep(0.28, 0.72, length(g3) * 1.15 + length(g2) * 0.55);
-
-float riffleFoam = smoothstep(0.56, 0.96, riffle) * smoothstep(0.58, 0.88, crest) * lace * 0.40;
-float wakeFoam = smoothstep(0.18, 0.72, wake) * smoothstep(0.34, 0.76, crest + wake * 0.32) * (0.45 + 0.55 * lace) * 0.70;
-float distFade = 1.0 - smoothstep(260.0, 950.0, camDist) * 0.45;
-return saturate(max(riffleFoam, wakeFoam) * distFade);
-"""
-    foam = custom(
-        "SelectiveFoam",
-        foam_code,
-        dict(RiverPos=pos, CamPos=cam, RiverTime=clock, CurrentXY=flow_uv, Ripples=ripples, Aux=aux),
-        -980, -340, CT.CMOT_FLOAT1,
+    # Share all texture fetches between the normal, whitewater and roughness outputs.
+    scene_depth = node(ue.MaterialExpressionSceneDepthWithoutWater, -1870, 1430)
+    water_depth = node(ue.MaterialExpressionPixelDepth, -1870, 1560)
+    surface = custom(
+        "RiverSurface",
+        surface_code,
+        dict(RiverPos=pos, CamPos=cam, RiverTime=clock, CurrentXY=flow_uv, Ripples=ripples, Aux=aux,
+             SceneZ=scene_depth, WaterZ=water_depth,
+             Wind=parameter(weather, "WindVelocity", 1690), Rain=parameter(weather, "RainIntensity", 1820),
+             HunterPos=parameter(water, "PlayerWaterPos", 1950), HunterVel=parameter(water, "PlayerWaterVel", 2080),
+             **{f"Impact{i}": parameter(water, name, 2210 + i * 130) for i, name in enumerate(impact_names)}),
+        -1060, 0, CT.CMOT_FLOAT4,
     )
-
-    normal_code = """
-float2 p = RiverPos.xy * 0.01;
-float2 v = CurrentXY.xy;
-float spd = length(v);
-float depthM = Aux.r * 4.2;
-float riffle = Aux.g;
-float wake = Aux.b;
-float camDist = length(RiverPos.xyz - CamPos.xyz) * 0.01;
-
-// Prime-ratio dual domain warp kills long-range tiling from aerial views
-float2 warp = Texture2DSample(Ripples, RipplesSampler, p / 41.7).rg - 0.5;
-float2 warp2 = Texture2DSample(Ripples, RipplesSampler, p.yx / 79.3).rg - 0.5;
-p += warp * 1.45 + warp2 * 0.95;
-
-float t = RiverTime * 0.36;
-float a = frac(t), b = frac(t + 0.5);
-float w = abs(2.0 * a - 1.0);
-w = w * w * (3.0 - 2.0 * w);
-
-float2 adv = v * 2.35 + float2(0.06, 0.04);
-float2 qa = p - adv * (a - 0.5);
-float2 qb = p - adv * (b - 0.5);
-
-float2x2 rot1 = float2x2(0.8387, 0.5446, -0.5446, 0.8387);
-float2x2 rot2 = float2x2(0.3746, -0.9272, 0.9272, 0.3746);
-
-float2 swell = lerp(Texture2DSample(Ripples, RipplesSampler, qa / 16.3).rg,
-                    Texture2DSample(Ripples, RipplesSampler, qb / 16.3).rg, w) * 2.0 - 1.0;
-float2 mainWave = lerp(Texture2DSample(Ripples, RipplesSampler, mul(rot1, qa) / 5.3).rg,
-                       Texture2DSample(Ripples, RipplesSampler, mul(rot1, qb) / 5.3).rg, w) * 2.0 - 1.0;
-float nearFade = 1.0 - smoothstep(40.0, 165.0, camDist);
-float2 fineWave = lerp(Texture2DSample(Ripples, RipplesSampler, mul(rot2, qa) / 1.78).rg,
-                       Texture2DSample(Ripples, RipplesSampler, mul(rot2, qb) / 1.78).rg, w) * 2.0 - 1.0;
-
-float shoreCalm = smoothstep(0.04, 0.36, depthM);
-float flowEnergy = saturate(spd * 0.72);
-float amp = (0.032 + 0.105 * flowEnergy + 0.155 * riffle + 0.125 * wake) * (0.62 + 0.38 * shoreCalm);
-amp *= lerp(1.0, 0.60, smoothstep(200.0, 900.0, camDist));
-
-float2 combined = swell * 0.44 + mul(mainWave, rot1) * 0.76 + mul(fineWave, rot2) * (0.56 * nearFade);
-return normalize(float3(combined * amp, 1.0));
-"""
+    foam = custom("Whitewater", "return Surface.z;", dict(Surface=surface), -765, -360, CT.CMOT_FLOAT1)
     normal_node = custom(
-        "RiverFlowNormal",
-        normal_code,
-        dict(RiverPos=pos, CamPos=cam, RiverTime=clock, CurrentXY=flow_uv, Ripples=ripples, Aux=aux),
-        -980, 260, CT.CMOT_FLOAT3,
+        "RiverFlowNormal", "return normalize(float3(Surface.xy, 1.0));",
+        dict(Surface=surface), -500, 320, CT.CMOT_FLOAT3,
     )
     require(LIB.connect_material_property(normal_node, "", MP.MP_NORMAL), "Normal pin")
 
-    # Calibrated SLW optics for 0.2-4.3 m deepened channels + silty turbidity in slow stretches!
-    slw = node(ue.MaterialExpressionSingleLayerWaterMaterialOutput, -160, 880)
+    # Single Layer Water integrates the light path through the actual water column.
     pins = list(LIB.get_material_expression_input_names(slw))
     require(len(pins) == 4, f"Expected 4 SLW pins, got {pins}")
 
     scatter_node = custom(
         "SLW_Scattering",
-        "return lerp(float3(0.00018, 0.00038, 0.00030), float3(0.00085, 0.00080, 0.00042), Aux.a);",
+        "return lerp(float3(0.00023, 0.00040, 0.00038), float3(0.00145, 0.00118, 0.00066), saturate(Aux.a * 1.7));",
         dict(Aux=aux), -780, 740, CT.CMOT_FLOAT3,
     )
     absorb_node = custom(
         "SLW_Absorption",
-        "return lerp(float3(0.0072, 0.0038, 0.0049), float3(0.0138, 0.0092, 0.0120), Aux.a);",
+        "return lerp(float3(0.0056, 0.0034, 0.0039), float3(0.0115, 0.0096, 0.0138), saturate(Aux.a * 1.7));",
         dict(Aux=aux), -780, 920, CT.CMOT_FLOAT3,
     )
     phase_node = node(ue.MaterialExpressionConstant, -780, 1100, r=0.34)
-    behind_node = node(ue.MaterialExpressionConstant3Vector, -780, 1240, constant=ue.LinearColor(0.96, 0.98, 0.97, 1.0))
+    behind_node = custom(
+        "ShallowRiverLight", light_code,
+        dict(RiverPos=pos, CamPos=cam, RiverTime=clock, CurrentXY=flow_uv, Ripples=ripples, Aux=aux,
+             SceneZ=scene_depth, WaterZ=water_depth, Hour=parameter(weather, "TimeOfDay", 2760),
+             Clouds=parameter(weather, "CloudCoverage", 2890)),
+        -780, 1240, CT.CMOT_FLOAT3,
+    )
 
     connect(scatter_node, slw, pins[0])
     connect(absorb_node, slw, pins[1])
@@ -668,10 +627,17 @@ return normalize(float3(combined * amp, 1.0));
     )
     rough_node = custom(
         "WaterRoughness",
-        "float calm = lerp(0.028, 0.068, saturate(length(CurrentXY.xy) * 0.55 + Aux.g * 0.45)); return lerp(calm, 0.44, Foam);",
-        dict(CurrentXY=flow_uv, Aux=aux, Foam=foam), -480, -240, CT.CMOT_FLOAT1,
+        "return Surface.w;",
+        dict(Surface=surface), -480, -240, CT.CMOT_FLOAT1,
     )
     spec_node = node(ue.MaterialExpressionConstant, -480, -80, r=0.27)
+    # Bound the screen offset at steep wake fronts and reduce it near submerged limbs.
+    refraction = custom(
+        "RiverRefraction",
+        "float strength = lerp(0.036, 0.115, smoothstep(6.0, 95.0, SceneZ - WaterZ));\n"
+        "return 1.0 + strength * rsqrt(1.0 + 120.0 * dot(Surface.xy, Surface.xy));",
+        dict(Surface=surface, SceneZ=scene_depth, WaterZ=water_depth), -480, 520, CT.CMOT_FLOAT1,
+    )
     opac_node = custom(
         "WaterOpacity",
         "return lerp(0.015, 0.82, Foam);",
@@ -682,6 +648,7 @@ return normalize(float3(combined * amp, 1.0));
     require(LIB.connect_material_property(rough_node, "", MP.MP_ROUGHNESS), "Roughness")
     require(LIB.connect_material_property(spec_node, "", MP.MP_SPECULAR), "Specular")
     require(LIB.connect_material_property(opac_node, "", MP.MP_OPACITY), "Opacity")
+    require(LIB.connect_material_property(refraction, "", MP.MP_REFRACTION), "Refraction")
 
     require(not LIB.recompile_material(m), "M_BigHoleRiver compile failed")
     require(ASSETS.save_loaded_asset(m), "M_BigHoleRiver save failed")
@@ -984,5 +951,8 @@ def verify_all() -> dict:
 if __name__ == "__main__":
     if os.getenv("HUNT_RIVERS_VERIFY") == "1":
         verify_all()
+    elif os.getenv("HUNT_RIVERS_MATERIAL_ONLY") == "1":
+        update_river_material(ue.load_asset(WATER_AUX_TEX))
+        ue.log("[Rivers] Shared river material saved")
     else:
         apply_all(save=True)

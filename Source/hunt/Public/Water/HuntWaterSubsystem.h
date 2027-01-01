@@ -11,6 +11,7 @@ class AHuntWaterBody;
 class AShallowWaterRiver;
 class UBakedShallowWaterSimulationComponent;
 class UHuntRiverHydrologyProfile;
+class UMaterialParameterCollection;
 class UWaterBodyComponent;
 
 /**
@@ -233,6 +234,11 @@ private:
 
 	UPROPERTY(Transient)
 	mutable TObjectPtr<UHuntRiverHydrologyProfile> HydrologyProfile;
+
+	// Only grid rivers use the analytic impact rings. The material ages them without a CPU tick.
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialParameterCollection> RiverImpactMPC;
+	int32 NextRiverImpact = 0;
 
 	TArray<FHuntWaterDisturber> PendingDisturbers;
 	FDelegateHandle ActorSpawnedDelegateHandle;

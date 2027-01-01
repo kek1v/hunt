@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('Import','Verify','Guides','Profile','Play','Water','VerifyWater','Highlands','VerifyHighlands','Forest','VerifyForest','Timber','Vistas','VerifyVistas','Falls','VerifyFalls','Rivers','VerifyRivers','Canyons','VerifyCanyons','MontanaForest','VerifyMontanaForest')][string]$Action = 'Verify',
+    [ValidateSet('Import','Verify','Guides','Profile','Play','Water','VerifyWater','Highlands','VerifyHighlands','Forest','VerifyForest','Timber','Vistas','VerifyVistas','Falls','VerifyFalls','Rivers','VerifyRivers','Canyons','VerifyCanyons','MontanaForest','VerifyMontanaForest','BurnScar','VerifyBurnScar')][string]$Action = 'Verify',
     [string]$Engine = "$HOME/Epic Games/UE_5.9/Engine",
     [string]$Map = '/Game/Maps/Montana/L_BullLake_4km'
 )
@@ -12,7 +12,8 @@ $falls = $Action -in @('Falls','VerifyFalls')
 $rivers = $Action -in @('Rivers','VerifyRivers')
 $canyons = $Action -in @('Canyons','VerifyCanyons')
 $mforest = $Action -in @('MontanaForest','VerifyMontanaForest')
-if (($Action -eq 'Play' -or $water -or $highlands -or $forest -or $vistas -or $falls -or $rivers -or $canyons -or $mforest) -and -not $PSBoundParameters.ContainsKey('Map')) {
+$burnscar = $Action -in @('BurnScar','VerifyBurnScar')
+if (($Action -eq 'Play' -or $water -or $highlands -or $forest -or $vistas -or $falls -or $rivers -or $canyons -or $mforest -or $burnscar) -and -not $PSBoundParameters.ContainsKey('Map')) {
     $Map = '/Game/Maps/Montana/L_BigHole_32km'
 }
 if ($Map -notmatch '^/Game/Maps/Montana/L_[a-zA-Z0-9_]+$') { throw 'Invalid map path' }
@@ -29,6 +30,7 @@ if ($falls -and -not $valley) { throw 'Falls requires L_BigHole_32km' }
 if ($rivers -and -not $valley) { throw 'Rivers requires L_BigHole_32km' }
 if ($canyons -and -not $valley) { throw 'Canyons requires L_BigHole_32km' }
 if ($mforest -and -not $valley) { throw 'MontanaForest requires L_BigHole_32km' }
+if ($burnscar -and -not $valley) { throw 'BurnScar requires L_BigHole_32km' }
 if ($Action -eq 'Vistas') {
     # Detect a locked atlas before saving any external actor packages.
     $atlas = "$root/Content/Environment/Montana/T_BigHoleBiomes.uasset"
@@ -51,7 +53,10 @@ if ($valley) {
     $options += ' -ini:EditorPerProjectUserSettings:[/Script/Engine.WorldPartitionEditorPerProjectUserSettings]:bDisableLoadingOfLastLoadedRegions=True'
 }
 $log = "$out/$Action.log"
-if ($mforest) {
+if ($burnscar) {
+    $env:HUNT_BURN_SCAR_VERIFY = [int]($Action -eq 'VerifyBurnScar')
+    $options += ' -ExecutePythonScript="'+$PSScriptRoot+'/import_burn_scar.py"'
+} elseif ($mforest) {
     $env:HUNT_MONTANA_FOREST_VERIFY = [int]($Action -eq 'VerifyMontanaForest')
     $options += ' -ExecutePythonScript="'+$PSScriptRoot+'/import_montana_forest.py"'
 } elseif ($canyons) {
@@ -92,14 +97,17 @@ do {
     $batch++
     if ($batch -gt 14) { throw 'Batch import did not finish within limit' }
     if ($batch -gt 1) { $log = "$out/$Action-$batch.log" }
-    $range = if ($Action -eq 'Timber') { " -TimberBatch=$batch" } elseif ($Action -eq 'MontanaForest') { " -MontanaForestBatch=$batch" } else { '' }
+    $range = if ($Action -eq 'Timber') { " -TimberBatch=$batch" } elseif ($Action -eq 'MontanaForest') { " -MontanaForestBatch=$batch" } elseif ($Action -eq 'BurnScar') { " -BurnScarBatch=$batch" } else { '' }
     $proc = Start-Process -FilePath $exe -ArgumentList ($base+$Map+$options+$range+' -abslog="'+$log+'"') -WindowStyle Hidden -PassThru
     $proc.WaitForExit()
     if ($proc.ExitCode -ne 0) { throw "Editor failed ($($proc.ExitCode)), see $log" }
     if ($forest -and -not (Select-String -LiteralPath $log -SimpleMatch 'FOREST: SUCCESS')) { throw "See $log" }
     if ($mforest -and -not (Select-String -LiteralPath $log -Pattern '\[MontanaForest\] (APPLY|VERIFY) SUCCESS')) { throw "See $log" }
-} while (($Action -in @('Forest','Timber') -and (Select-String -LiteralPath $log -SimpleMatch 'FOREST: MORE')) -or ($Action -eq 'MontanaForest' -and (Select-String -LiteralPath $log -SimpleMatch '[MontanaForest] MORE')))
-if ($mforest) {
+    if ($burnscar -and -not (Select-String -LiteralPath $log -Pattern '\[BurnScar\] (APPLY|VERIFY) SUCCESS')) { throw "See $log" }
+} while (($Action -in @('Forest','Timber') -and (Select-String -LiteralPath $log -SimpleMatch 'FOREST: MORE')) -or ($Action -eq 'MontanaForest' -and (Select-String -LiteralPath $log -SimpleMatch '[MontanaForest] MORE')) -or ($Action -eq 'BurnScar' -and (Select-String -LiteralPath $log -SimpleMatch '[BurnScar] MORE')))
+if ($burnscar) {
+    Select-String -LiteralPath $log -Pattern '\[BurnScar\]'
+} elseif ($mforest) {
     Select-String -LiteralPath $log -Pattern '\[MontanaForest\]'
 } elseif ($canyons) {
     if (-not (Select-String -LiteralPath $log -Pattern '\[Canyons\] (APPLY|VERIFY) SUCCESS')) { throw "See $log" }

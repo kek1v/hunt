@@ -345,6 +345,7 @@ void UHuntWeatherSubsystem::ApplyProfileDefaults()
 	bDynamicWeatherEnabled = ActiveProfile->bEnableDynamicWeatherByDefault;
 	bTimeProgressionEnabled = ActiveProfile->bEnableTimeProgressionByDefault;
 	bHasWindOverride = false;
+	VisualOverrides = FHuntWeatherVisualOverrides();
 
 	CurrentSnapshot.CurrentWeather = ActiveProfile->DefaultStartWeather;
 	CurrentSnapshot.TargetWeather = ActiveProfile->DefaultStartWeather;
@@ -469,6 +470,7 @@ void UHuntWeatherSubsystem::RegisterWeatherController(AHuntWeatherController* In
 void UHuntWeatherSubsystem::SetWeather(EHuntWeatherType InWeatherType, float InTransitionSeconds)
 {
 	EnsureProfileLoaded();
+	VisualOverrides = FHuntWeatherVisualOverrides();
 
 	const EHuntWeatherType PreviousWeather = CurrentSnapshot.CurrentWeather;
 	if (InTransitionSeconds <= KINDA_SMALL_NUMBER)
@@ -561,6 +563,22 @@ void UHuntWeatherSubsystem::SetWindOverride(float InSpeedMps, float InAzimuthDeg
 void UHuntWeatherSubsystem::ClearWindOverride()
 {
 	bHasWindOverride = false;
+	AdvanceSimulation(0.0f);
+}
+
+void UHuntWeatherSubsystem::SetVisualOverrides(const FHuntWeatherVisualOverrides& InOverrides)
+{
+	VisualOverrides = InOverrides;
+	VisualOverrides.CloudCoverage = FMath::Clamp(VisualOverrides.CloudCoverage, 0.0f, 1.0f);
+	VisualOverrides.FogDensity = FMath::Clamp(VisualOverrides.FogDensity, 0.0005f, 0.040f);
+	VisualOverrides.RainIntensity = FMath::Clamp(VisualOverrides.RainIntensity, 0.0f, 1.0f);
+	VisualOverrides.SnowIntensity = FMath::Clamp(VisualOverrides.SnowIntensity, 0.0f, 1.0f);
+	AdvanceSimulation(0.0f);
+}
+
+void UHuntWeatherSubsystem::ClearVisualOverrides()
+{
+	VisualOverrides = FHuntWeatherVisualOverrides();
 	AdvanceSimulation(0.0f);
 }
 
@@ -1123,13 +1141,52 @@ void UHuntWeatherSubsystem::EvaluateBlendedPresets(
 		OutVisual = FromPreset->Visual;
 		OutWind = FromPreset->Wind;
 		OutAtmo = FromPreset->Atmosphere;
-		return;
+	}
+	else
+	{
+		const float Alpha = CurrentSnapshot.TransitionAlpha;
+		OutVisual = FHuntWeatherVisualSettings::Lerp(FromPreset->Visual, ToPreset->Visual, Alpha);
+		OutWind = FHuntWeatherWindSettings::Lerp(FromPreset->Wind, ToPreset->Wind, Alpha);
+		OutAtmo = FHuntWeatherAtmosphereSettings::Lerp(FromPreset->Atmosphere, ToPreset->Atmosphere, Alpha);
 	}
 
-	const float Alpha = CurrentSnapshot.TransitionAlpha;
-	OutVisual = FHuntWeatherVisualSettings::Lerp(FromPreset->Visual, ToPreset->Visual, Alpha);
-	OutWind = FHuntWeatherWindSettings::Lerp(FromPreset->Wind, ToPreset->Wind, Alpha);
-	OutAtmo = FHuntWeatherAtmosphereSettings::Lerp(FromPreset->Atmosphere, ToPreset->Atmosphere, Alpha);
+	if (VisualOverrides.bOverrideCloudCoverage)
+	{
+		const float C = FMath::Clamp(VisualOverrides.CloudCoverage, 0.0f, 1.0f);
+		OutVisual.CloudCoverage = C;
+		OutVisual.CloudDensity = FMath::Lerp(0.006f, 0.026f, C);
+		OutVisual.SunIntensityScale = FMath::Lerp(1.0f, 0.16f, FMath::Pow(C, 1.35f));
+		OutVisual.SunCloudShadowStrength = FMath::Lerp(0.25f, 0.86f, C);
+		OutVisual.CloudAmbientOcclusionStrength = FMath::Lerp(0.12f, 0.42f, C);
+		OutVisual.LightShaftIntensity *= FMath::Clamp(1.0f - C * 1.15f, 0.0f, 1.0f);
+	}
+
+	if (VisualOverrides.bOverrideFogDensity)
+	{
+		const float F = FMath::Clamp(VisualOverrides.FogDensity, 0.0005f, 0.040f);
+		const float FogNorm = FMath::Clamp((F - 0.0005f) / 0.0395f, 0.0f, 1.0f);
+		OutVisual.FogDensity = F;
+		OutVisual.SecondFogDensity = F * 0.55f;
+		OutVisual.FogMaxOpacity = FMath::Lerp(0.45f, 1.0f, FMath::Sqrt(FogNorm));
+		OutVisual.FogStartDistance = FMath::Lerp(3500.0f, 400.0f, FMath::Sqrt(FogNorm));
+		OutVisual.LocalFogIntensityScale = FMath::Lerp(0.15f, 1.40f, FogNorm);
+		OutVisual.GroundFogDensity = FMath::Lerp(0.002f, 0.018f, FogNorm);
+		OutAtmo.VisibilityDistanceMeters = FMath::Lerp(3500.0f, 110.0f, FMath::Pow(FogNorm, 0.55f));
+	}
+
+	if (VisualOverrides.bOverrideRainIntensity)
+	{
+		const float R = FMath::Clamp(VisualOverrides.RainIntensity, 0.0f, 1.0f);
+		OutVisual.RainIntensity = R;
+		OutVisual.TargetWetness = FMath::Max(OutVisual.TargetWetness, R);
+	}
+
+	if (VisualOverrides.bOverrideSnowIntensity)
+	{
+		const float S = FMath::Clamp(VisualOverrides.SnowIntensity, 0.0f, 1.0f);
+		OutVisual.SnowIntensity = S;
+		OutVisual.TargetSnowAccumulation = FMath::Max(OutVisual.TargetSnowAccumulation, S);
+	}
 }
 
 void UHuntWeatherSubsystem::SelectNextWeatherTransition()
@@ -1485,6 +1542,7 @@ bool UHuntWeatherSubsystem::ImportSaveState(const FHuntWeatherSaveState& InState
 	bDynamicWeatherEnabled = InState.bDynamicWeatherEnabled;
 	bTimeProgressionEnabled = InState.bTimeProgressionEnabled;
 	bHasWindOverride = false;
+	VisualOverrides = FHuntWeatherVisualOverrides();
 	LastBroadcastHour = FMath::FloorToInt(CurrentSnapshot.TimeOfDayHours);
 	PendingThunders.Reset();
 
@@ -1535,42 +1593,103 @@ void UHuntWeatherSubsystem::UpdatePresentation(
 		return;
 	}
 
-	const float DaylightAlpha = FMath::SmoothStep(-5.0f, 12.0f, CurrentSnapshot.SunElevationDeg);
-	const float LowSunWarmth = 1.0f - FMath::SmoothStep(0.0f, 18.0f, FMath::Max(0.0f, CurrentSnapshot.SunElevationDeg));
+	const float SunElev = CurrentSnapshot.SunElevationDeg;
+	// Seamless Sun -> Civil Twilight -> Moon handover at -5.0 deg (FMath::SmoothStep requires A < B).
+	const float SunDayAlpha = FMath::SmoothStep(-4.5f, 10.5f, SunElev);
+	const float MoonNightAlpha = 1.0f - FMath::SmoothStep(-11.0f, -5.0f, SunElev);
+	const float DaylightAlpha = FMath::SmoothStep(-6.0f, 12.0f, SunElev);
+	const float ClearSkyAlpha = 1.0f - FMath::Clamp(InVisual.CloudCoverage * 0.78f, 0.0f, 0.92f);
+	const float GoldenHourAlpha =
+		FMath::SmoothStep(-1.5f, 4.0f, SunElev) *
+		(1.0f - FMath::SmoothStep(8.0f, 22.0f, SunElev)) *
+		ClearSkyAlpha;
+	const float TwilightAlpha =
+		FMath::SmoothStep(-9.0f, -3.0f, SunElev) *
+		(1.0f - FMath::SmoothStep(-0.5f, 7.0f, SunElev));
 	const float FlashAlpha = CurrentSnapshot.LightningFlashAlpha;
 
-	// 1. Directional Light (Sun during day, soft cool moonlight at night without harsh popping).
+	// 1. Directional Light (Sun during day & twilight, soft cool moonlight at night, soft shadows, contact shadows, light shafts).
 	if (ADirectionalLight* SunActor = CachedSunLight.Get())
 	{
 		if (UDirectionalLightComponent* SunComp = Cast<UDirectionalLightComponent>(SunActor->GetLightComponent()))
 		{
 			FVector LightDir = InSunLightDirection;
-			if (CurrentSnapshot.SunElevationDeg < -3.0f)
+			if (SunElev < -5.0f)
 			{
-				// Gentle downward moonlight arc opposite the sun so shadows never project upward from below terrain.
-				const FRotator MoonRot(-32.0f, HuntWeatherInternal::WrapDegrees360(CurrentSnapshot.SunAzimuthDeg + 180.0f), 0.0f);
+				// Gentle downward moonlight arc opposite the sun so night shadows and SkyAtmosphere stay active.
+				const FRotator MoonRot(-34.0f, HuntWeatherInternal::WrapDegrees360(CurrentSnapshot.SunAzimuthDeg + 180.0f), 0.0f);
 				LightDir = MoonRot.Vector();
 			}
-			else if (LightDir.Z > -0.06)
+			else if (LightDir.Z > -0.085)
 			{
-				LightDir.Z = -0.06;
+				// Keep civil twilight sun slightly above full grazing extinction so dusk clouds glow warm amber instead of blood-red.
+				LightDir.Z = -0.085;
 				LightDir.Normalize();
 			}
 
 			SunActor->SetActorRotation(LightDir.Rotation());
 
-			const float DayIntensity = ActiveProfile->BaseSunIntensity * InVisual.SunIntensityScale * DaylightAlpha;
-			const float NightIntensity = ActiveProfile->NightMoonIntensity * (1.0f - DaylightAlpha) * FMath::Lerp(1.0f, 0.25f, InVisual.CloudCoverage);
+			const float DayIntensity = ActiveProfile->BaseSunIntensity * InVisual.SunIntensityScale * SunDayAlpha;
+			const float TwilightFloor = TwilightAlpha * 0.62f * FMath::Lerp(1.0f, 0.55f, InVisual.CloudCoverage);
+			const float NightIntensity = ActiveProfile->NightMoonIntensity * MoonNightAlpha * FMath::Lerp(1.0f, 0.35f, InVisual.CloudCoverage);
 			const float LightningBoost = FlashAlpha * 1.4f;
-			SunComp->SetIntensity(DayIntensity + NightIntensity + LightningBoost);
+			SunComp->SetIntensity(DayIntensity + FMath::Max(TwilightFloor, NightIntensity) + LightningBoost);
 
+			const float LowSunWarmth = (1.0f - FMath::SmoothStep(0.0f, 20.0f, FMath::Max(0.0f, SunElev))) * ClearSkyAlpha;
+			const float DayTempK = FMath::Lerp(InVisual.SunTemperatureK, 3250.0f, LowSunWarmth);
 			const float TargetTempK = FMath::Lerp(
-				FMath::Lerp(InVisual.SunTemperatureK, 3400.0f, LowSunWarmth * (1.0f - InVisual.CloudCoverage * 0.7f)),
-				8500.0f,
-				FMath::Clamp((1.0f - DaylightAlpha) * 0.85f + FlashAlpha * 0.5f, 0.0f, 1.0f));
+				DayTempK,
+				9200.0f,
+				FMath::Clamp(MoonNightAlpha * 0.94f + FlashAlpha * 0.50f, 0.0f, 1.0f));
 			SunComp->SetUseTemperature(true);
 			SunComp->SetTemperature(TargetTempK);
-			SunComp->SetVolumetricScatteringIntensity(InVisual.SunVolumetricScattering);
+			SunComp->SetIndirectLightingIntensity(FMath::Lerp(0.75f, InVisual.SunIndirectLightingIntensity, DaylightAlpha));
+			SunComp->SetVolumetricScatteringIntensity(
+				InVisual.SunVolumetricScattering * FMath::Lerp(0.25f, 1.0f + GoldenHourAlpha * 0.45f, DaylightAlpha));
+
+			const float TargetSourceAngle = FMath::Lerp(1.2f, InVisual.SunSourceAngle, DaylightAlpha);
+			const float TargetSoftAngle = FMath::Lerp(1.5f, InVisual.SunSourceSoftAngle, DaylightAlpha);
+			if (FMath::Abs(SunComp->LightSourceAngle - TargetSourceAngle) > 0.08f)
+			{
+				SunComp->SetLightSourceAngle(TargetSourceAngle);
+			}
+			if (FMath::Abs(SunComp->LightSourceSoftAngle - TargetSoftAngle) > 0.08f)
+			{
+				SunComp->SetLightSourceSoftAngle(TargetSoftAngle);
+			}
+
+			// Subtle crepuscular sunbeams through conifers in clear/golden hour; disabled in overcast/fog/storm/night.
+			const float EffectiveShafts = InVisual.LightShaftIntensity * SunDayAlpha * (1.0f - InVisual.CloudCoverage * 0.65f);
+			const bool bWantShafts = EffectiveShafts > 0.08f;
+			if (static_cast<bool>(SunComp->bEnableLightShaftOcclusion) != bWantShafts)
+			{
+				SunComp->SetEnableLightShaftOcclusion(bWantShafts);
+			}
+			if (bWantShafts)
+			{
+				SunComp->SetOcclusionMaskDarkness(FMath::Lerp(0.45f, 0.16f, EffectiveShafts));
+			}
+
+			bool bNeedSunRenderStateDirty = false;
+			const bool bWantShaftBloom = (EffectiveShafts > 0.15f && GoldenHourAlpha > 0.15f);
+			if (static_cast<bool>(SunComp->bEnableLightShaftBloom) != bWantShaftBloom)
+			{
+				SunComp->bEnableLightShaftBloom = bWantShaftBloom;
+				bNeedSunRenderStateDirty = true;
+			}
+			if (bWantShaftBloom)
+			{
+				SunComp->SetBloomScale(0.14f * GoldenHourAlpha * EffectiveShafts);
+			}
+
+			// Enable subtle screen-space contact shadows so grass, ferns, twigs, and rifle silhouette stay grounded.
+			constexpr float TargetContactShadowLen = 0.075f;
+			if (FMath::Abs(SunComp->ContactShadowLength - TargetContactShadowLen) > 0.005f)
+			{
+				SunComp->ContactShadowLength = TargetContactShadowLen;
+				bNeedSunRenderStateDirty = true;
+			}
+
 			const bool bWantCloudShadows = InVisual.SunCloudShadowStrength > 0.01f;
 			if (static_cast<bool>(SunComp->bCastCloudShadows) != bWantCloudShadows ||
 				FMath::Abs(SunComp->CloudShadowStrength - InVisual.SunCloudShadowStrength) > 0.02f)
@@ -1580,12 +1699,17 @@ void UHuntWeatherSubsystem::UpdatePresentation(
 				SunComp->CloudShadowMapResolutionScale = 0.5f;
 				SunComp->CloudShadowRaySampleCountScale = 0.5f;
 				SunComp->CloudShadowExtent = 35.0f;
+				bNeedSunRenderStateDirty = true;
+			}
+
+			if (bNeedSunRenderStateDirty)
+			{
 				SunComp->MarkRenderStateDirty();
 			}
 		}
 	}
 
-	// 2. SkyLight.
+	// 2. SkyLight (ground bounce lower hemisphere, cloud AO, twilight/alpenglow color shift).
 	if (ASkyLight* SkyActor = CachedSkyLight.Get())
 	{
 		if (USkyLightComponent* SkyComp = SkyActor->GetLightComponent())
@@ -1593,17 +1717,40 @@ void UHuntWeatherSubsystem::UpdatePresentation(
 			const float TargetSkyIntensity = FMath::Lerp(
 				ActiveProfile->NightSkyLightIntensity,
 				ActiveProfile->BaseSkyLightIntensity * InVisual.SkyLightIntensityScale,
-				DaylightAlpha) + FlashAlpha * 0.45f;
+				DaylightAlpha) + TwilightAlpha * 0.32f + FlashAlpha * 0.45f;
 			SkyComp->SetIntensity(TargetSkyIntensity);
+			SkyComp->SetIndirectLightingIntensity(FMath::Lerp(0.95f, InVisual.SkyLightIndirectIntensity, DaylightAlpha));
 
-			const FLinearColor NightTint(0.45f, 0.56f, 0.78f, 1.0f);
-			const FLinearColor SkyColor = FMath::Lerp(NightTint, InVisual.SkyLightColorTint, DaylightAlpha);
+			const FLinearColor NightTint(0.36f, 0.48f, 0.78f, 1.0f);
+			const FLinearColor TwilightTint(0.76f, 0.68f, 0.88f, 1.0f);
+			const FLinearColor GoldenTint(1.04f, 0.96f, 0.88f, 1.0f);
+			FLinearColor SkyColor = FMath::Lerp(NightTint, InVisual.SkyLightColorTint, DaylightAlpha);
+			SkyColor = FMath::Lerp(SkyColor, TwilightTint, TwilightAlpha * 0.52f);
+			SkyColor = FMath::Lerp(SkyColor, SkyColor * GoldenTint, GoldenHourAlpha * 0.55f);
 			SkyComp->SetLightColor(FMath::Lerp(SkyColor, FLinearColor(0.88f, 0.94f, 1.0f, 1.0f), FlashAlpha * 0.65f));
 			SkyComp->SetVolumetricScatteringIntensity(InVisual.SkyLightVolumetricScattering);
+
+			// Non-black lower hemisphere simulates warm forest/meadow ground bounce under pine canopies (0 ms GPU cost).
+			const FLinearColor NightBounce(0.015f, 0.022f, 0.040f, 1.0f);
+			const FLinearColor GroundBounce = FMath::Lerp(
+				NightBounce,
+				InVisual.LowerHemisphereBounceColor * FMath::Lerp(1.0f, 1.15f, GoldenHourAlpha),
+				DaylightAlpha);
+			SkyComp->SetLowerHemisphereColor(GroundBounce);
+
+			const bool bWantCloudAO = InVisual.CloudAmbientOcclusionStrength > 0.02f;
+			if (static_cast<bool>(SkyComp->bCloudAmbientOcclusion) != bWantCloudAO ||
+				FMath::Abs(SkyComp->CloudAmbientOcclusionStrength - InVisual.CloudAmbientOcclusionStrength) > 0.04f)
+			{
+				SkyComp->bCloudAmbientOcclusion = bWantCloudAO;
+				SkyComp->CloudAmbientOcclusionStrength = InVisual.CloudAmbientOcclusionStrength;
+				SkyComp->CloudAmbientOcclusionExtent = 60.0f;
+				SkyComp->MarkRenderStateDirty();
+			}
 		}
 	}
 
-	// 3. SkyAtmosphere (guarded by epsilon to avoid redundant render state rebuilds).
+	// 3. SkyAtmosphere (forested Montana ground albedo, rich multi-scattering, layered mountain aerial perspective).
 	if (ASkyAtmosphere* AtmoActor = CachedSkyAtmosphere.Get())
 	{
 		if (USkyAtmosphereComponent* AtmoComp = AtmoActor->GetComponent())
@@ -1619,6 +1766,33 @@ void UHuntWeatherSubsystem::UpdatePresentation(
 			if (FMath::Abs(AtmoComp->MieAnisotropy - InVisual.MieAnisotropy) > 0.005f)
 			{
 				AtmoComp->SetMieAnisotropy(InVisual.MieAnisotropy);
+			}
+			constexpr float TargetMultiScattering = 1.22f;
+			if (FMath::Abs(AtmoComp->MultiScatteringFactor - TargetMultiScattering) > 0.02f)
+			{
+				AtmoComp->SetMultiScatteringFactor(TargetMultiScattering);
+			}
+			if (FMath::Abs(AtmoComp->AerialPespectiveViewDistanceScale - InVisual.AerialPerspectiveScale) > 0.02f)
+			{
+				AtmoComp->SetAerialPespectiveViewDistanceScale(InVisual.AerialPerspectiveScale);
+			}
+			const FLinearColor ForestGround(0.34f, 0.40f, 0.28f, 1.0f);
+			const FLinearColor SnowGround(0.74f, 0.78f, 0.84f, 1.0f);
+			const FColor TargetGroundAlbedo = FMath::Lerp(ForestGround, SnowGround, CurrentSnapshot.SnowAccumulation).ToFColor(true);
+			if (FMath::Abs(static_cast<int32>(AtmoComp->GroundAlbedo.R) - static_cast<int32>(TargetGroundAlbedo.R)) > 4 ||
+				FMath::Abs(static_cast<int32>(AtmoComp->GroundAlbedo.G) - static_cast<int32>(TargetGroundAlbedo.G)) > 4)
+			{
+				AtmoComp->SetGroundAlbedo(TargetGroundAlbedo);
+			}
+
+			// Tint SkyAtmosphere into a natural dark slate-indigo midnight dome (avoiding oversaturated electric blue).
+			const FLinearColor NightSkyLum(0.11f, 0.16f, 0.28f, 1.0f);
+			const FLinearColor TwilightSkyLum(0.65f, 0.58f, 0.82f, 1.0f);
+			FLinearColor TargetSkyLum = FMath::Lerp(NightSkyLum, FLinearColor::White, DaylightAlpha);
+			TargetSkyLum = FMath::Lerp(TargetSkyLum, TwilightSkyLum, TwilightAlpha * 0.55f);
+			if (!AtmoComp->SkyLuminanceFactor.Equals(TargetSkyLum, 0.02f))
+			{
+				AtmoComp->SetSkyLuminanceFactor(TargetSkyLum);
 			}
 		}
 	}
@@ -1664,7 +1838,7 @@ void UHuntWeatherSubsystem::UpdatePresentation(
 			FLinearColor(FlashAlpha * 0.45f, 0.0f, FlashAlpha * 0.35f, 1.0f));
 	}
 
-	// 5. Exponential & Volumetric Fog.
+	// 5. Exponential & Volumetric Fog (with warm golden-hour directional inscattering & night sky blending).
 	if (AExponentialHeightFog* FogActor = CachedHeightFog.Get())
 	{
 		if (UExponentialHeightFogComponent* FogComp = FogActor->GetComponent())
@@ -1678,6 +1852,19 @@ void UHuntWeatherSubsystem::UpdatePresentation(
 			FogComp->SetVolumetricFogScatteringDistribution(InVisual.VolumetricFogScatteringDistribution);
 			FogComp->SetVolumetricFogDistance(InVisual.VolumetricFogDistance);
 			FogComp->SetVolumetricFogAlbedo(InVisual.FogAlbedoColor.ToFColor(true));
+
+			const FLinearColor NightFogScale(0.28f, 0.38f, 0.58f, 1.0f);
+			const FLinearColor DayFogScale(1.0f, 1.0f, 1.0f, 1.0f);
+			FogComp->SetSkyAtmosphereAmbientContributionColorScale(FMath::Lerp(NightFogScale, DayFogScale, DaylightAlpha));
+
+			const float DirScatterStrength = ClearSkyAlpha * SunDayAlpha * (0.25f + GoldenHourAlpha * 0.95f);
+			const FLinearColor SunScatterColor = FMath::Lerp(
+				FLinearColor(0.85f, 0.90f, 0.96f, 1.0f),
+				FLinearColor(1.0f, 0.68f, 0.38f, 1.0f),
+				GoldenHourAlpha) * DirScatterStrength;
+			FogComp->SetDirectionalInscatteringColor(SunScatterColor);
+			FogComp->SetDirectionalInscatteringExponent(FMath::Lerp(10.0f, 5.5f, GoldenHourAlpha));
+			FogComp->SetDirectionalInscatteringStartDistance(FMath::Lerp(5000.0f, 2500.0f, GoldenHourAlpha));
 		}
 	}
 
@@ -1695,15 +1882,69 @@ void UHuntWeatherSubsystem::UpdatePresentation(
 		}
 	}
 
-	// 7. Subtle PostProcess mood adjustment (lower priority than gameplay/underwater volumes).
+	// 7. Filmic PostProcess, Auto-Exposure stabilization, Local Exposure, and Natural Color Grading.
 	if (UPostProcessComponent* PPComp = RuntimePostProcessComponent.Get())
 	{
-		PPComp->Settings.bOverride_AutoExposureBias = true;
-		PPComp->Settings.AutoExposureBias = 0.65f + InVisual.ExposureBiasOffset;
-		PPComp->Settings.bOverride_ColorSaturation = true;
-		PPComp->Settings.ColorSaturation = FVector4(InVisual.SaturationScale, InVisual.SaturationScale, InVisual.SaturationScale, 1.0f);
-		PPComp->Settings.bOverride_ColorContrast = true;
-		PPComp->Settings.ColorContrast = FVector4(InVisual.ContrastScale, InVisual.ContrastScale, InVisual.ContrastScale, 1.0f);
+		FPostProcessSettings& PP = PPComp->Settings;
+
+		// Stable EV100 Auto Exposure range (ExtendDefaultLuminanceRange=True): accommodates bright sun (+14 EV)
+		// while keeping civil twilight luminous and moonlit night genuinely dark & atmospheric (-2.5 EV floor).
+		PP.bOverride_AutoExposureMinBrightness = true;
+		PP.AutoExposureMinBrightness = FMath::Lerp(-2.5f, -2.0f, DaylightAlpha) - TwilightAlpha * 0.9f;
+		PP.bOverride_AutoExposureMaxBrightness = true;
+		PP.AutoExposureMaxBrightness = 14.0f;
+		PP.bOverride_AutoExposureSpeedUp = true;
+		PP.AutoExposureSpeedUp = 2.8f;
+		PP.bOverride_AutoExposureSpeedDown = true;
+		PP.AutoExposureSpeedDown = 2.2f;
+		PP.bOverride_AutoExposureBias = true;
+		PP.AutoExposureBias = 0.35f + InVisual.ExposureBiasOffset - GoldenHourAlpha * 0.10f + TwilightAlpha * 0.10f - MoonNightAlpha * 0.30f;
+
+		// Local Exposure preserves sunlit cloud detail and dense pine shadow legibility simultaneously.
+		PP.bOverride_LocalExposureHighlightContrastScale = true;
+		PP.LocalExposureHighlightContrastScale = 0.82f;
+		PP.bOverride_LocalExposureShadowContrastScale = true;
+		PP.LocalExposureShadowContrastScale = 0.90f;
+
+		// Natural filmic bloom & subtle wilderness vignette.
+		PP.bOverride_BloomIntensity = true;
+		PP.BloomIntensity = InVisual.BloomIntensity + GoldenHourAlpha * 0.18f;
+		PP.bOverride_BloomThreshold = true;
+		PP.BloomThreshold = 1.15f;
+		PP.bOverride_VignetteIntensity = true;
+		PP.VignetteIntensity = 0.20f;
+
+		// Crisp ACES filmic response without crushed blacks.
+		PP.bOverride_FilmSlope = true;
+		PP.FilmSlope = 0.88f;
+		PP.bOverride_FilmToe = true;
+		PP.FilmToe = 0.55f;
+
+		// Subtle documentary color grading responding to time of day & weather (natural scotopic desaturation at night).
+		PP.bOverride_WhiteTemp = true;
+		PP.WhiteTemp = FMath::Lerp(5350.0f, InVisual.WhiteTempK + GoldenHourAlpha * 420.0f, DaylightAlpha);
+
+		PP.bOverride_ColorSaturation = true;
+		const float EffectiveSat = InVisual.SaturationScale * FMath::Lerp(0.70f, 1.0f, DaylightAlpha);
+		PP.ColorSaturation = FVector4(EffectiveSat, EffectiveSat, EffectiveSat, 1.0f);
+
+		PP.bOverride_ColorContrast = true;
+		PP.ColorContrast = FVector4(InVisual.ContrastScale, InVisual.ContrastScale, InVisual.ContrastScale, 1.0f);
+
+		// Slightly cool forest shadows & warm golden-hour highlight kiss.
+		PP.bOverride_ColorGainShadows = true;
+		const FLinearColor ShadowGain = FMath::Lerp(
+			FLinearColor(0.86f, 0.93f, 1.06f, 1.0f),
+			FLinearColor(0.97f, 0.99f, 1.03f, 1.0f),
+			DaylightAlpha);
+		PP.ColorGainShadows = FVector4(ShadowGain.R, ShadowGain.G, ShadowGain.B, 1.0f);
+
+		PP.bOverride_ColorGainHighlights = true;
+		const FLinearColor HighlightGain = FMath::Lerp(
+			FLinearColor(1.0f, 1.0f, 1.0f, 1.0f),
+			FLinearColor(1.05f, 1.01f, 0.95f, 1.0f),
+			GoldenHourAlpha);
+		PP.ColorGainHighlights = FVector4(HighlightGain.R, HighlightGain.G, HighlightGain.B, 1.0f);
 	}
 
 	// 8. Push Material Parameter Collections (Weather, MontanaFog, and all 3 Foliage Wind MPCs).

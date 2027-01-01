@@ -6,6 +6,10 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "Water/HuntRiverHydrologyProfile.h"
 #include "Water/HuntWaterBody.h"
 #include "WaterBodyComponent.h"
@@ -145,6 +149,8 @@ void UHuntWaterSubsystem::Deinitialize()
 	CachedBakedSimDomains.Reset();
 	CachedLakeContours.Reset();
 	RegisteredWaterBodies.Reset();
+	RiverImpactMPC = nullptr;
+	NextRiverImpact = 0;
 	PendingDisturbers.Reset();
 
 	Super::Deinitialize();
@@ -287,6 +293,12 @@ void UHuntWaterSubsystem::RegisterWaterBody(AHuntWaterBody* InWaterBody)
 	});
 
 	RegisteredWaterBodies.AddUnique(InWaterBody);
+	if (!RiverImpactMPC && InWaterBody->GetWaterBodyType() == EHuntWaterBodyType::RiverGrid
+		&& InWaterBody->GetNetMode() != NM_DedicatedServer)
+	{
+		RiverImpactMPC = LoadObject<UMaterialParameterCollection>(nullptr,
+			TEXT("/Game/Environment/Materials/MPC_HuntWater.MPC_HuntWater"));
+	}
 }
 
 void UHuntWaterSubsystem::UnregisterWaterBody(AHuntWaterBody* InWaterBody)
@@ -815,7 +827,8 @@ void UHuntWaterSubsystem::RegisterWaterImpact(
 		return;
 	}
 
-	if (UWorld* World = GetWorld())
+	UWorld* World = GetWorld();
+	if (World)
 	{
 		if (UBasicShallowWaterSubsystem* SWSub = World->GetSubsystem<UBasicShallowWaterSubsystem>())
 		{
@@ -831,6 +844,23 @@ void UHuntWaterSubsystem::RegisterWaterImpact(
 	Disturber.Radius = InImpactRadius;
 	Disturber.Strength = -FMath::Clamp(static_cast<float>(InImpactVelocity.Size()) / 250.0f, 0.15f, 1.0f);
 	SubmitWaterDisturber(Disturber);
+
+	// Distant animals must not evict a nearby footstep. Leave the simulation queue untouched.
+	const APlayerController* PC = RiverImpactMPC && World ? World->GetFirstPlayerController() : nullptr;
+	const APawn* Observer = PC ? PC->GetPawn() : nullptr;
+	if (!Observer || FVector::DistSquared(Observer->GetActorLocation(), InWorldLocation) > FMath::Square(4000.0))
+	{
+		return;
+	}
+	if (UMaterialParameterCollectionInstance* Instance = World->GetParameterCollectionInstance(RiverImpactMPC))
+	{
+		static const FName Slots[] = { TEXT("RiverImpact0"), TEXT("RiverImpact1"), TEXT("RiverImpact2"), TEXT("RiverImpact3") };
+		const float Energy = FMath::Clamp(-Disturber.Strength * InImpactRadius / 45.0f, 0.0f, 1.0f);
+		Instance->SetVectorParameterValue(Slots[NextRiverImpact], FLinearColor(
+			static_cast<float>(InWorldLocation.X), static_cast<float>(InWorldLocation.Y),
+			static_cast<float>(World->GetTimeSeconds()), Energy));
+		NextRiverImpact = (NextRiverImpact + 1) % UE_ARRAY_COUNT(Slots);
+	}
 }
 
 float UHuntWaterSubsystem::GetRiverAmbientNoiseAtLocation(const FVector& InWorldLocation) const

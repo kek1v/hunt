@@ -19,9 +19,11 @@ Creates:
 """
 
 import math
+import os
 from pathlib import Path
 import random
 import struct
+import sys
 import tempfile
 import wave
 
@@ -409,6 +411,20 @@ def setup_weather_profile(mpc, rain_ns, snow_ns, audio_map):
 def main():
     ensure_dir(WEATHER_DIR)
     ensure_dir(AUDIO_DIR)
+
+    profile_only = ("--profile-only" in sys.argv) or (os.environ.get("HUNT_WEATHER_PROFILE_ONLY") == "1")
+    if profile_only:
+        mpc = ue.load_asset(f"{WEATHER_DIR}/MPC_HuntWeather")
+        rain_ns = ue.load_asset(f"{WEATHER_DIR}/NS_HuntRain")
+        snow_ns = ue.load_asset(f"{WEATHER_DIR}/NS_HuntSnow")
+        audio_map = {
+            name: ue.load_asset(f"{AUDIO_DIR}/{name}")
+            for name in ("SFX_HuntRainLight", "SFX_HuntRainHeavy", "SFX_HuntThunder_01", "SFX_HuntThunder_02")
+        }
+        require(mpc and rain_ns and snow_ns and all(audio_map.values()), "Missing existing weather assets for --profile-only")
+        setup_weather_profile(mpc, rain_ns, snow_ns, audio_map)
+        ue.log("[HuntWeatherAssets] PROFILE UPDATED SUCCESSFULLY (--profile-only)")
+        return
 
     mpc = setup_mpc_weather()
     rain_mat = build_precipitation_material(

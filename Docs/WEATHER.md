@@ -12,7 +12,7 @@
 | Профиль климата | `Source/hunt/Public/Weather/HuntWeatherProfile.h`, `Private/Weather/HuntWeatherProfile.cpp`, `/Game/Environment/Weather/DA_HuntWeatherProfile_Montana` | `UPrimaryDataAsset` с географией Big Hole Valley (`45.62° N`, `DayOfYear = 265`, `ElevationDatumZCm = 84000`), суточной кривой температуры, таблицей из 8 пресетов и редакторской валидацией `IsDataValid` |
 | Подсистема мира | `Source/hunt/Public/Weather/HuntWeatherSubsystem.h`, `Private/Weather/HuntWeatherSubsystem.cpp` | `UTickableWorldSubsystem`: Марковский цикл смены погоды с детерминированным `FRandomStream`, S-кривые переходы, астрономия солнца, порывистый ветер, намокание/снег, молния и задержанный гром (`distance / 343 м/с`), локальные запросы с учётом высоты и укрытия, синхронизация сцены, MPC, Niagara и аудио |
 | Контроллер карты | `Source/hunt/Public/Weather/HuntWeatherController.h`, `Private/Weather/HuntWeatherController.cpp` | Опциональный актор уровня для переопределения профиля, стартовой погоды, времени, скорости времени, ветра и флага презентации без правки C++ |
-| Редакторский билдер | `Source/hunt/Private/Weather/HuntWeatherEditorLibrary.h/.cpp`, `Tools/Weather/setup_weather_assets.py` | Детерминированная генерация `MPC_HuntWeather`, `M_HuntRainDrop`, `M_HuntSnowFlake`, `NS_HuntRain`, `NS_HuntSnow`, процедурных звуков и `DA_HuntWeatherProfile_Montana` |
+| Редакторский билдер | `Source/hunt/Private/Weather/HuntWeatherEditorLibrary.h/.cpp`, `Tools/Weather/setup_weather_assets.py`, `Tools/Weather/apply_bighole_lighting.py` | Детерминированная генерация контента погоды (с флагом `--profile-only` / `HUNT_WEATHER_PROFILE_ONLY=1` для обновления одного профиля `DA_HuntWeatherProfile_Montana`) и настройка базового редакторского света на `L_BigHole_32km` (`SurveySun`, `SurveySky`, `SurveyAtmosphere`) |
 | Автотесты | `Source/hunt/Private/Tests/HuntWeatherTests.cpp` | `Hunt.Weather.Simulation`, `Hunt.Weather.BallisticsWind`, `Hunt.Weather.WorldIntegration` |
 
 ---
@@ -34,8 +34,14 @@
 
 ## 3. Интеграция с игровыми и визуальными системами
 
-### Рендер, облака, туман и MPC
+### Рендер, динамическое освещение, облака, туман и MPC
 - Подсистема привязывается к существующим акторам сцены (`ADirectionalLight`, `ASkyLight`, `ASkyAtmosphere`, `AVolumetricCloud`, `AExponentialHeightFog`, `AWindDirectionalSource`) без их дублирования; на картах без облаков/тумана (таких как `L_BigHole_32km`) создаются лёгкие transient-акторы презентации без изменения сохранённого `.umap`.
+- **Сквозной цикл освещения «Солнце → Гражданские сумерки → Лунная ночь» (`UpdatePresentation`):**
+  - **Направленный свет (`ADirectionalLight`):** бесшовная передача солнца в луну на угле `-5.0°` (без тёмного провала на сумерках), адаптивная мягкость полутени (`LightSourceAngle` / `LightSourceSoftAngle` от `0.54°` в ясный день до `5.5°` в грозу), экранные контактные тени (`ContactShadowLength = 0.075`) для травы, подлеска и оружия, лучи сквозь хвою (`LightShaftOcclusion` + мягкий `LightShaftBloom` на рассвете/закате, отключаются в пасмурную погоду и ночью) и облегчённые тени облаков (`CloudShadowMapResolutionScale = 0.5`, `CloudShadowRaySampleCountScale = 0.5`).
+  - **Небесный свет (`ASkyLight`):** отражённый лесной отскок от земли (`LowerHemisphereColor` без провала крон хвойных в чёрный, `0 мс` GPU), `CloudAmbientOcclusion` с адаптивной силой по пресетам, тональный сдвиг для сумерек и золотого часа.
+  - **Атмосфера и туман (`ASkyAtmosphere`, `AExponentialHeightFog`):** лесное альбедо Монтаны (`GroundAlbedo (86, 102, 72)`) с плавным переходом в снежное при `SnowAccumulation`, усиленное многократное рассеяние (`MultiScatteringFactor = 1.22`), регулируемая воздушная перспектива (`AerialPerspectiveScale`), тёплое направленное рассеяние тумана в золотой час (`DirectionalInscatteringColor`) и глубокое тёмно-синее ночное небо (`SkyLuminanceFactor`).
+  - **Постобработка и экспозиция (`UPostProcessComponent`):** калиброванный диапазон EV100 автоэкспозиции (`ExtendDefaultLuminanceRange=True`, динамический минимум `-2.0` днём / `-3.3` в сумерках / `-2.5` ночью, чтобы лунная ночь оставалась по-настоящему тёмной, но читаемой), `LocalExposure` (`Highlight=0.82`, `Shadow=0.90`), кинематографический отклик ACES (`FilmSlope=0.88`, `FilmToe=0.55`), естественный блум, лёгкая виньетка (`0.20`), цветовая температура `WhiteTemp` и скотопическая десатурация ночью.
+  - **Базовый свет редактора `L_BigHole_32km`:** обновлён скриптом `Tools/Weather/apply_bighole_lighting.py` (сохранены только 3 always-loaded OFPA-актора `SurveySun`, `SurveySky`, `SurveyAtmosphere`, с сохранением `use_ray_traced_distance_field_shadows = False` для совместимости с `VerifyCanyons`).
 - Высота нижней кромки облаков автоматически смещается на `ElevationDatumZCm` (`+840 м` на `L_BigHole_32km`), чтобы облачный слой всегда находился выше долины.
 - Обновляются все общие MPC:
   - `/Game/Environment/Weather/MPC_HuntWeather` (`WindDirection`, `WindVelocity`, `WindStrength`, `RainIntensity`, `SnowIntensity`, `SurfaceWetness`, `SnowAccumulation`, `CloudCoverage`, `FogDensity`, `LightningFlash`, `TemperatureC`, `TimeOfDay`, `PrecipitationTint`);
@@ -60,7 +66,12 @@
 
 ---
 
-## 4. Консольные команды и отладка (`HUNT_WITH_DEBUG == 1`)
+## 4. Игровое меню (F10) и консольные команды (`HUNT_WITH_DEBUG == 1`)
+
+- **Вкладка «Погода и время» в меню настроек (`F10` / `Esc`, команды `HuntGraphics` и `HuntWeatherMenu`):** реализована в `SHuntGraphicsMenu` (вкладка 2 рядом с «Графика») с живым предпросмотром неба и освещения за панелью:
+  - ползунки: **Время суток** (`00:00–23:57` + быстрый выбор `Рассвет` / `Утро` / `Полдень` / `Закат` / `Сумерки` / `Ночь`), **Скорость времени** (`0×–240×` + `Идёт / Пауза`), **Погода** (`0..7` + 8 кнопок пресетов), **Облачность** (`0–100%`), **Плотность тумана** (`0–100%`), **Сила дождя** (`0–100%`), **Сила снега** (`0–100%`), **Скорость ветра** (`0–25 м/с` + `Авто`), **Направление ветра** (`0°–360°`);
+  - переключатель автосмены погоды (`Выкл. / Вкл.`), кнопки **«Молния»** и **«Сброс правок»**;
+  - кнопка **«Применить»** фиксирует изменения обеих вкладок, **«Отмена»** (`Esc` / `F10`) откатывает время, погоду и ручные правки к состоянию на момент открытия меню.
 
 | Команда / Настройка | Назначение |
 | :--- | :--- |
@@ -77,13 +88,19 @@
 
 ## 5. Перегенерация контентных ассетов и проверка
 
-Перегенерация всех контентных ассетов (`MPC_HuntWeather`, материалы, Niagara, профиль и процедурные звуки):
+Перегенерация всех контентных ассетов (`MPC_HuntWeather`, материалы, Niagara, профиль и процедурные звуки) или только профиля `DA_HuntWeatherProfile_Montana` (`HUNT_WEATHER_PROFILE_ONLY=1`):
 
 ```powershell
 & "$HOME\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "hunt.uproject" /Engine/Maps/Entry -RenderOffscreen -NoSaveConfig -NoSound -NoLiveCoding -NoSplash -unattended -NoSourceControl -ExecutePythonScript="Tools/Weather/setup_weather_assets.py"
 ```
 
-Проверено на UE 5.9 (`huntEditor Win64 Development`, `L_BigHole_32km`, `1920×1080`, `-game -RenderOffscreen`, RTX 5070 Ti Laptop):
+Обновление базового редакторского освещения на `L_BigHole_32km` (`SurveySun`, `SurveySky`, `SurveyAtmosphere`):
+
+```powershell
+& "$HOME\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "hunt.uproject" /Game/Maps/Montana/L_BigHole_32km -nullrhi -NoSaveConfig -NoSound -NoLiveCoding -NoSplash -unattended -NoSourceControl "-ini:EditorPerProjectUserSettings:[/Script/Engine.WorldPartitionEditorPerProjectUserSettings]:bDisableLoadingOfLastLoadedRegions=True" -ExecutePythonScript="Tools/Weather/apply_bighole_lighting.py"
+```
+
+Проверено на UE 5.9 (`huntEditor Win64 Development`, `L_BigHole_32km`, `1920×1080`, DLSS Quality `66.667%`, `-game -RenderOffscreen`, RTX 5070 Ti Laptop):
 - Автотесты: `Hunt.Weather.Simulation`, `Hunt.Weather.BallisticsWind`, `Hunt.Weather.WorldIntegration`, `Hunt.Water.BigHole.Confluence`, `Hunt.Weapons.Ballistics.Integration`, `Hunt.Weapons.Ballistics.Range` — все `Success`.
-- Стоимость погодных проходов GPU (`CSV Profiler`): `VolumetricCloud` `0.60–1.57 мс`, `VolumetricCloudShadow` `0.21–0.44 мс`, `VolumetricFog` `0.88–1.34 мс`, `Translucency` (осадки Niagara) `0.06–0.12 мс`; `GameThread` `7.9–9.1 мс`.
+- Производительность (`CSV Profiler`, 6 суточных/погодных сценариев от рассвета `06:30` до лунной ночи `23:00`): средний `FrameTime` `9.11 мс` (~110 FPS, `p95 = 9.35 мс`), `GameThread` `6.08 мс`, `RenderThread` `7.77 мс`, `GPUTime` `6.60 мс` (`p95 = 7.72 мс`); отдельные проходы `VolumetricCloud` `0.22–1.03 мс`, `VolumetricCloudShadow` `0.24–0.38 мс`, `VolumetricFog` `0.21–0.33 мс`, `Lights` `0.09–0.11 мс`.
 - Ограничения: одиночный режим (без сетевой репликации); процедурные WAV-заглушки дождя/грома; материал ландшафта `M_BigHoleForest` пока не использует `MPC_HuntWeather.SurfaceWetness` / `SnowAccumulation` для шейдерного затемнения/заснеживания земли (параметры уже публикуются в MPC для подключения).

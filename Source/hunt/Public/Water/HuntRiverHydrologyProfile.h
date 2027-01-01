@@ -117,6 +117,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hunt|Hydrology")
 	float EvaluateVerticalVelocityScale(float RelativeHeightAboveBed) const;
 
+	/** Average current over the immersed part of an upright body, from its feet to the surface. */
+	float EvaluateImmersedVelocityScale(float ImmersionCm, float ColumnDepthCm) const;
+
 	/** Returns [0..1] riffle intensity (0 = calm deep pool, 1 = fast shallow riffle). */
 	UFUNCTION(BlueprintPure, Category = "Hunt|Hydrology")
 	float EvaluateRiffleFactor(float SurfaceSpeedCmPerSec, float WaterColumnDepthCm) const;

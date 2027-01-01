@@ -9,6 +9,19 @@ float UHuntRiverHydrologyProfile::EvaluateVerticalVelocityScale(float RelativeHe
 	return FMath::Lerp(BedFrictionFloor, 1.0f, Profile);
 }
 
+float UHuntRiverHydrologyProfile::EvaluateImmersedVelocityScale(float ImmersionCm, float ColumnDepthCm) const
+{
+	const double Fraction = ColumnDepthCm > 1.f ? FMath::Clamp(double(ImmersionCm) / ColumnDepthCm, 0.0, 1.0) : 0.0;
+	if (Fraction < UE_KINDA_SMALL_NUMBER)
+	{
+		return 1.f;
+	}
+	// Integrate the same power law used by point samples without extra river queries.
+	const double Power = 1.0 + FMath::Max(0.01f, VerticalVelocityExponent);
+	const double Mean = (1.0 - FMath::Pow(1.0 - Fraction, Power)) / (Fraction * Power);
+	return FMath::Lerp(BedFrictionFloor, 1.f, static_cast<float>(Mean));
+}
+
 float UHuntRiverHydrologyProfile::EvaluateRiffleFactor(float SurfaceSpeedCmPerSec, float WaterColumnDepthCm) const
 {
 	const float SpeedSpan = FMath::Max(1.0f, RiffleSpeedMinCmPerSec - PoolSpeedMaxCmPerSec);

@@ -108,7 +108,7 @@ class HUNT_API AHuntCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
-	AHuntCharacter();
+	AHuntCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual void Tick(float InDeltaSeconds) override;
 	virtual void CalcCamera(float InDeltaTime, FMinimalViewInfo& InOutResult) override;

@@ -100,13 +100,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Weather")
 	void SetDynamicWeatherEnabled(bool bInEnabled);
 
+	/** Returns true when automatic Markov weather transitions are enabled. */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Weather")
+	bool IsDynamicWeatherEnabled() const { return bDynamicWeatherEnabled; }
+
 	/** Sets the in-game clock hour [0..24) and optionally overrides time scale when InTimeScale >= 0. */
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Weather")
 	void SetTimeOfDay(float InHours, float InTimeScale = -1.0f);
 
+	/** Returns the current in-game time scale (in-game seconds per real second). */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Weather")
+	float GetTimeScale() const { return TimeScale; }
+
 	/** Enables or disables automatic time-of-day progression. */
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Weather")
 	void SetTimeProgressionEnabled(bool bInEnabled);
+
+	/** Returns true when automatic time-of-day progression is enabled. */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Weather")
+	bool IsTimeProgressionEnabled() const { return bTimeProgressionEnabled; }
 
 	/** Overrides global wind speed (m/s) and optional bearing (degrees). Call ClearWindOverride to resume preset wind. */
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Weather")
@@ -119,6 +131,26 @@ public:
 	/** Returns true when a manual wind override is active. */
 	UFUNCTION(BlueprintPure, Category = "Hunt|Weather")
 	bool HasWindOverride() const { return bHasWindOverride; }
+
+	/** Returns the configured manual wind speed override (m/s). */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Weather")
+	float GetWindOverrideSpeedMps() const { return OverrideWindSpeedMps; }
+
+	/** Returns the configured manual wind bearing override (degrees). */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Weather")
+	float GetWindOverrideAzimuthDeg() const { return OverrideWindAzimuthDeg; }
+
+	/** Applies manual visual overrides (clouds, fog, rain, snow) on top of the active weather preset. */
+	UFUNCTION(BlueprintCallable, Category = "Hunt|Weather")
+	void SetVisualOverrides(const FHuntWeatherVisualOverrides& InOverrides);
+
+	/** Clears all manual visual overrides and returns to preset-driven visuals. */
+	UFUNCTION(BlueprintCallable, Category = "Hunt|Weather")
+	void ClearVisualOverrides();
+
+	/** Returns the active manual visual overrides. */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Weather")
+	const FHuntWeatherVisualOverrides& GetVisualOverrides() const { return VisualOverrides; }
 
 	/** Reseeds the deterministic weather RNG. */
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Weather")
@@ -288,6 +320,7 @@ private:
 	bool bHasWindOverride = false;
 	float OverrideWindSpeedMps = 0.0f;
 	float OverrideWindAzimuthDeg = 120.0f;
+	FHuntWeatherVisualOverrides VisualOverrides;
 
 	double SimulationTimeSeconds = 0.0;
 	float TransitionElapsedSeconds = 0.0f;

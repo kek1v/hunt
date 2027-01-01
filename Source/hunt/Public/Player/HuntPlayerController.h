@@ -28,6 +28,9 @@ public:
 	UFUNCTION(Exec)
 	void HuntGraphics();
 
+	UFUNCTION(Exec)
+	void HuntWeatherMenu();
+
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 	/** Adds an Input Mapping Context to the local player's Enhanced Input subsystem. */
@@ -90,6 +93,7 @@ protected:
 	float ViewPitchMaxDegrees = 80.0f;
 
 private:
+	void OpenSettingsMenu(int32 InInitialTabIndex);
 	void CloseGraphicsMenu();
 	TSharedPtr<SHuntGraphicsMenu> GraphicsMenu;
 	TWeakObjectPtr<UGameViewportClient> MenuViewport;

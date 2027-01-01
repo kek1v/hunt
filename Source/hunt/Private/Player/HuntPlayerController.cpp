@@ -13,6 +13,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "InputKeyEventArgs.h"
 #include "UI/SHuntGraphicsMenu.h"
+#include "Weather/HuntWeatherSubsystem.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Input/HuntInputConfig.h"
@@ -62,6 +63,16 @@ bool AHuntPlayerController::InputKey(const FInputKeyEventArgs& Params)
 
 void AHuntPlayerController::HuntGraphics()
 {
+	OpenSettingsMenu(0);
+}
+
+void AHuntPlayerController::HuntWeatherMenu()
+{
+	OpenSettingsMenu(1);
+}
+
+void AHuntPlayerController::OpenSettingsMenu(int32 InInitialTabIndex)
+{
 	if (GraphicsMenu)
 	{
 		CloseGraphicsMenu();
@@ -80,7 +91,10 @@ void AHuntPlayerController::HuntGraphics()
 	bCursorBeforeMenu = ShouldShowMouseCursor();
 	FlushPressedKeys();
 	bPausedForMenu = !IsPaused() && SetPause(true);
+	UHuntWeatherSubsystem* Weather = GetWorld() ? GetWorld()->GetSubsystem<UHuntWeatherSubsystem>() : nullptr;
 	GraphicsMenu = SNew(SHuntGraphicsMenu, *Settings)
+		.WeatherSubsystem(Weather)
+		.InitialTabIndex(InInitialTabIndex)
 		.OnClose(FSimpleDelegate::CreateUObject(this, &ThisClass::CloseGraphicsMenu));
 	Viewport->AddViewportWidgetContent(GraphicsMenu.ToSharedRef(), 100);
 	SetShowMouseCursor(true);

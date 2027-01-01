@@ -38,6 +38,7 @@
    - `AHuntGameMode` — задаёт только правила сессии и классы по умолчанию (`DefaultPawnClass`, `PlayerControllerClass`), а не симуляцию мира.
    - `AHuntPlayerController` — владеет контекстами `Enhanced Input` (`DefaultMappingContext`) и действиями из `UHuntInputConfig`, передаёт намерения в `AHuntCharacter`.
    - `AHuntCharacter` — отвечает за физическое представление, перемещение и стойку (без жёсткой привязки к устройствам ввода и без лишнего `Tick`).
+   - `UHuntCharacterMovementComponent` рассчитывает движение относительно течения на участках `RiverGrid`. Подробности и проверка описаны в разделе [Реки Big Hole](RIVER_WATER.md).
    - Будущие мировые системы (время, погода, ветер, популяции, следы) — реализуются через `UWorldSubsystem` и компоненты, а не внутри `GameMode` или монолитного менеджера.
 3. **Валидация данных:** схемы данных реализуют `#if WITH_EDITOR EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;` (пример: `UHuntInputConfig`).
 4. **Безопасность памяти и GC (UE 5.9):** все удерживаемые ссылки на `UObject` в `UPROPERTY` объявляются через `TObjectPtr<T>`; необязательные кэшированные ссылки — через `TWeakObjectPtr<T>`.
