@@ -50,3 +50,11 @@
   1. Утвердить целевую скорость смены суток (`TimeScale`) и наличие ночной охоты / пропуска времени (лагерь/сон).
   2. Нужны ли сезоны (например, отдельный зимний профиль со снегом) или осенняя переменчивая погода Монтаны с редкими заморозками и снегопадами?
   3. Подключать ли динамическое намокание (снижение roughness/затемнение) и накопление снега прямо в `M_BigHoleForest` и материалы стволов/камней через `MPC_HuntWeather`?
+
+## 8. Плагин AMD FidelityFX FSR и DLSS Frame Generation (Streamline)
+- **Текущее состояние (`UHuntGameUserSettings`, `SHuntGraphicsMenu`):**
+  - В проекте установлен плагин `NVIDIA DLSS` (`Plugins/DLSS`, `v8.9.1-NGX310.9.16`, Super Resolution + Ray Reconstruction + пресеты `DLSS 3.x / 4.0 / 4.5`). Плагин `StreamlineDLSSG` (DLSS Frame Generation) и плагин `AMD FidelityFX FSR` в проект пока не добавлены.
+  - Для **AMD FSR** реализованы хранение настроек (`FSRVersion`: `Auto / FSR 2.x / FSR 3.1 / FSR 4`, `FSRQualityMode`, `FSRSharpness`, `bFSRFrameGeneration`, `bFSRAutoExposure`), UI и автодетект CVar-семейств `r.FidelityFX.FSR.*` / `FSR3.*` / `FSR2.*` / `FI.Enabled`. Пока плагин AMD FSR не установлен, выбор FSR использует резервный `Unreal TSR` с масштабом `r.ScreenPercentage` и уведомлением в UI.
+- **Вопросы к владельцу:**
+  1. Устанавливать ли официальный плагин AMD FidelityFX FSR (FSR 3.1 / FSR 4) после выхода/выбора сборки под UE 5.9 (и проверить его лицензию/размер бинарников в репозитории)?
+  2. Нужен ли отдельный плагин `NVIDIA Streamline` (`StreamlineDLSSG` / `StreamlineReflex`) для включения DLSS Frame Generation и Reflex в меню настроек?

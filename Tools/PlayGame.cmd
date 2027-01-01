@@ -18,5 +18,5 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem Launch the project default map (L_BigHole_32km) in standalone -game mode with all graphics and mouse settings unlocked.
-"%Editor%" "%Project%" -game -windowed -ResX=1920 -ResY=1080 -NoLiveCoding -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False %*
+rem Launch the project default map (L_BigHole_32km) in standalone -game mode using saved display/upscaling settings (override with -fullscreen/-windowed/-ResX/-ResY).
+"%Editor%" "%Project%" -game -NoLiveCoding -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False %*
