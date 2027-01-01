@@ -661,4 +661,68 @@ bool FHuntWeatherTabMenuTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHuntGrassDistanceSinkSyncTest, "Hunt.UI.Graphics.GrassDistanceSinkSync",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHuntGrassDistanceSinkSyncTest::RunTest(const FString& Parameters)
+{
+	UHuntGameUserSettings* Settings = UHuntGameUserSettings::GetHuntGameUserSettings();
+	if (!TestNotNull(TEXT("Hunt game user settings"), Settings))
+	{
+		return false;
+	}
+	IConsoleVariable* GrassCullCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("grass.CullDistanceScale"));
+	IConsoleVariable* GrassEnableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("grass.Enable"));
+	if (!TestNotNull(TEXT("grass.CullDistanceScale CVar"), GrassCullCVar)
+		|| !TestNotNull(TEXT("grass.Enable CVar"), GrassEnableCVar))
+	{
+		return false;
+	}
+
+	const FHuntSettingsSnapshot Original = FHuntSettingsSnapshot::Capture(*Settings);
+	const int32 OriginalGrassEnable = GrassEnableCVar->GetInt();
+	const EConsoleVariableFlags OriginalGrassEnableSetBy =
+		static_cast<EConsoleVariableFlags>(GrassEnableCVar->GetFlags() & ECVF_SetByMask);
+
+	ON_SCOPE_EXIT
+	{
+		Original.Restore(*Settings, false);
+	};
+
+	// Exercise every GrassDistanceQuality tier (0..4, including 4 = 3.25x which previously triggered
+	// a Frame-0 zero-camera bForceSync OOM) and confirm grass.Enable value & priority remain intact.
+	for (int32 Quality = UHuntGameUserSettings::MinGrassDistanceQuality;
+		Quality <= UHuntGameUserSettings::MaxGrassDistanceQuality;
+		++Quality)
+	{
+		Settings->SetGrassDistanceQuality(Quality);
+		Settings->ApplyNonResolutionSettings();
+
+		const float ExpectedScale = UHuntGameUserSettings::GetGrassCullDistanceScaleForQuality(Quality);
+		TestEqual(
+			FString::Printf(TEXT("grass.CullDistanceScale matches tier %d"), Quality),
+			GrassCullCVar->GetFloat(),
+			ExpectedScale,
+			0.001f);
+		TestEqual(
+			FString::Printf(TEXT("grass.Enable value preserved after tier %d"), Quality),
+			GrassEnableCVar->GetInt(),
+			OriginalGrassEnable);
+		TestEqual(
+			FString::Printf(TEXT("grass.Enable SetBy priority preserved after tier %d"), Quality),
+			static_cast<uint32>(GrassEnableCVar->GetFlags() & ECVF_SetByMask),
+			static_cast<uint32>(OriginalGrassEnableSetBy));
+
+		// Subsequent engine-level sink flush must be a clean no-op with no stale grass scale delta.
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		TestEqual(
+			FString::Printf(TEXT("grass.CullDistanceScale remains %.2f after sink flush"), ExpectedScale),
+			GrassCullCVar->GetFloat(),
+			ExpectedScale,
+			0.001f);
+	}
+
+	return true;
+}
+
 #endif

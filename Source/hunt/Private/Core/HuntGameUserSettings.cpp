@@ -81,6 +81,86 @@ namespace HuntUserSettingsInternal
 		const uint8 Raw = static_cast<uint8>(InValue);
 		return Raw <= static_cast<uint8>(InMaxValid) ? InValue : InFallback;
 	}
+
+	/**
+	 * Temporarily disables synchronous landscape grass spawning (grass.Enable = 0) while
+	 * flushing console variable sinks.
+	 *
+	 * In UE 5.9, GrassCVarSinkFunction() calls ULandscapeSubsystem::RegenerateGrass with
+	 * .bFlushGrass = true, .bForceSync = true whenever grass.CullDistanceScale,
+	 * grass.densityScale, r.DetailMode, or r.Nanite changes.
+	 * If a map is loaded with zero streaming/rendered cameras (Frame 0 startup, headless
+	 * -NullRHI tests, or pre-render worlds), ALandscapeProxy::UpdateGrass() treats every
+	 * loaded landscape tile as distance 0.0 and synchronously generates grass across the
+	 * entire 32x32 km world, causing 100+ GB RAM OOM. Even with a live camera, bForceSync
+	 * stalls the Game Thread. With grass.Enable temporarily 0, RegenerateGrass() still
+	 * flushes stale grass instances and updates GrassCVarSinkFunction()'s cached values,
+	 * while ULandscapeSubsystem::Tick() streams grass back in asynchronously around real
+	 * cameras once grass.Enable is restored.
+	 */
+	struct FScopedDeferSyncLandscapeGrassRebuild
+	{
+		static const FName& GetOverrideTag()
+		{
+			static const FName OverrideTag(TEXT("HuntDeferSyncGrassRebuild"));
+			return OverrideTag;
+		}
+
+		IConsoleVariable* GrassEnableCVar = nullptr;
+		int32 PreviousGrassEnable = 1;
+		bool bUsedTempOverride = false;
+		bool bUsedCurrentPriorityOverride = false;
+
+		FScopedDeferSyncLandscapeGrassRebuild()
+		{
+			GrassEnableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("grass.Enable"));
+			if (!GrassEnableCVar)
+			{
+				return;
+			}
+
+			PreviousGrassEnable = GrassEnableCVar->GetInt();
+			if (PreviousGrassEnable == 0)
+			{
+				return;
+			}
+
+			const EConsoleVariableFlags CurrentSetBy =
+				static_cast<EConsoleVariableFlags>(GrassEnableCVar->GetFlags() & ECVF_SetByMask);
+			if (CurrentSetBy < ECVF_SetByConsole)
+			{
+				GrassEnableCVar->Set(
+					0,
+					static_cast<EConsoleVariableFlags>(ECVF_SetByTemp | ECVF_Set_NoSinkCall_Unsafe),
+					GetOverrideTag());
+				bUsedTempOverride = true;
+			}
+			else
+			{
+				GrassEnableCVar->SetWithCurrentPriority(0);
+				bUsedCurrentPriorityOverride = true;
+			}
+		}
+
+		~FScopedDeferSyncLandscapeGrassRebuild()
+		{
+			if (!GrassEnableCVar)
+			{
+				return;
+			}
+
+			if (bUsedTempOverride)
+			{
+				GrassEnableCVar->Unset(
+					static_cast<EConsoleVariableFlags>(ECVF_SetByTemp | ECVF_Set_NoSinkCall_Unsafe),
+					GetOverrideTag());
+			}
+			else if (bUsedCurrentPriorityOverride)
+			{
+				GrassEnableCVar->SetWithCurrentPriority(PreviousGrassEnable);
+			}
+		}
+	};
 }
 
 float UHuntGameUserSettings::ClampMouseSensitivity(float InValue)
@@ -711,19 +791,38 @@ void UHuntGameUserSettings::ApplyUpscalingSettings() const
 	}
 }
 
-void UHuntGameUserSettings::ApplyGrassDistanceScale() const
+void UHuntGameUserSettings::FlushConsoleVariableSinksSafely()
+{
+	HuntUserSettingsInternal::FScopedDeferSyncLandscapeGrassRebuild GrassSyncGuard;
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
+}
+
+void UHuntGameUserSettings::ApplyGrassDistanceScaleInternal(bool bFlushSinksIfChanged) const
 {
 	if (IConsoleVariable* GrassCullCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("grass.CullDistanceScale")))
 	{
+		const float TargetScale = GetGrassCullDistanceScale();
+		const bool bValueChanged = !FMath::IsNearlyEqual(GrassCullCVar->GetFloat(), TargetScale, KINDA_SMALL_NUMBER);
+
 		// Use ECVF_SetByGameOverride so user settings override DefaultEngine.ini [SystemSettings]
 		// while still allowing interactive console overrides during debugging.
-		GrassCullCVar->Set(GetGrassCullDistanceScale(), ECVF_SetByGameOverride);
+		GrassCullCVar->Set(TargetScale, ECVF_SetByGameOverride);
+
+		if (bFlushSinksIfChanged && bValueChanged)
+		{
+			FlushConsoleVariableSinksSafely();
+		}
 	}
 }
 
-void UHuntGameUserSettings::ApplyCustomRenderCVars() const
+void UHuntGameUserSettings::ApplyGrassDistanceScale() const
 {
-	ApplyGrassDistanceScale();
+	ApplyGrassDistanceScaleInternal(/*bFlushSinksIfChanged=*/true);
+}
+
+void UHuntGameUserSettings::ApplyCustomRenderCVarsInternal(bool bFlushGrassSinkIfChanged) const
+{
+	ApplyGrassDistanceScaleInternal(bFlushGrassSinkIfChanged);
 
 	// In PlayMaxFPS mode, view distance, Lumen reflection, and screen percentage overrides are managed by the launch script.
 	if (FParse::Param(FCommandLine::Get(), TEXT("HuntMaxFPS")))
@@ -748,10 +847,21 @@ void UHuntGameUserSettings::ApplyCustomRenderCVars() const
 	ApplyUpscalingSettings();
 }
 
+void UHuntGameUserSettings::ApplyCustomRenderCVars() const
+{
+	ApplyCustomRenderCVarsInternal(/*bFlushGrassSinkIfChanged=*/true);
+}
+
 void UHuntGameUserSettings::ApplyNonResolutionSettings()
 {
+	// Suppress blocking bForceSync grass rebuilds across both Scalability::SetQualityLevels()
+	// and ApplyCustomRenderCVars() sink flushes. Flushing sinks before returning ensures
+	// GrassCVarSinkFunction() caches the saved grass.CullDistanceScale during UGameEngine::Init()
+	// before any World Partition map loads (preventing Frame-0 zero-camera 100+ GB RAM OOM).
+	HuntUserSettingsInternal::FScopedDeferSyncLandscapeGrassRebuild GrassSyncGuard;
 	Super::ApplyNonResolutionSettings();
-	ApplyCustomRenderCVars();
+	ApplyCustomRenderCVarsInternal(/*bFlushGrassSinkIfChanged=*/false);
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
 }
 
 void UHuntGameUserSettings::SetToDefaults()

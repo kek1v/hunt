@@ -2270,6 +2270,7 @@ FReply SHuntGraphicsMenu::Apply()
 			{
 				HuntSettings->ApplyGrassDistanceScale();
 			}
+			UHuntGameUserSettings::FlushConsoleVariableSinksSafely();
 		}
 		else
 		{

@@ -328,11 +328,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Settings")
 	void ApplyCustomRenderCVars() const;
 
+	/** Flushes console variable sinks while suppressing UE's blocking bForceSync grass rebuild. */
+	static void FlushConsoleVariableSinksSafely();
+
 	virtual void ApplyNonResolutionSettings() override;
 	virtual void SetToDefaults() override;
 	virtual void LoadSettings(bool bForceReload = false) override;
 
 protected:
+	void ApplyGrassDistanceScaleInternal(bool bFlushSinksIfChanged) const;
+	void ApplyCustomRenderCVarsInternal(bool bFlushGrassSinkIfChanged) const;
 	void SanitizeSettings();
 
 	/** Un-aimed (hip-fire) mouse sensitivity multiplier saved to GameUserSettings.ini. */
