@@ -58,6 +58,10 @@ compile_commands.json
 __pycache__/
 *.py[cod]
 
+# Blender auto-backups
+*.blend1
+*.blend2
+
 # OS files
 .DS_Store
 Thumbs.db
