@@ -30,6 +30,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Weather")
 	bool bShowWeatherDebug = true;
 
+	/** Show wildlife AI status telemetry during 'ShowDebug' (set CVar hunt.Debug.AI=2 for 3D sensory cones). */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Wildlife")
+	bool bShowWildlifeAIDebug = true;
+
 	/** Returns true when character locomotion debug telemetry is enabled via CVar or DeveloperSettings. */
 	static bool IsLocomotionDebugEnabled();
 
@@ -38,4 +42,10 @@ public:
 
 	/** Returns true when weather debug telemetry is enabled via CVar or DeveloperSettings. */
 	static bool IsWeatherDebugEnabled();
+
+	/** Returns true when wildlife AI ShowDebug telemetry is enabled via CVar or DeveloperSettings. */
+	static bool IsWildlifeAIDebugEnabled();
+
+	/** Returns wildlife AI debug verbosity (0 = off, 1 = ShowDebug text, 2 = 3D world cones/targets/scent). */
+	static int32 GetWildlifeAIDebugLevel();
 };

@@ -29,6 +29,7 @@
 #include "Water/HuntWaterSubsystem.h"
 #include "Weather/HuntWeatherSubsystem.h"
 #include "Wildlife/HuntFoliageInteractionSubsystem.h"
+#include "Wildlife/HuntWildlifeSubsystem.h"
 
 AHuntCharacter::AHuntCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UHuntCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -1579,6 +1580,18 @@ void AHuntCharacter::DisplayDebug(UCanvas* InCanvas, const FDebugDisplayInfo& In
 			{
 				DebugManager.SetDrawColor(FColor(145, 210, 255));
 				DebugManager.DrawString(WeatherSub->BuildDebugSummaryString());
+			}
+		}
+	}
+
+	if (UHuntDebugSettings::IsWildlifeAIDebugEnabled())
+	{
+		if (const UWorld* World = GetWorld())
+		{
+			if (const UHuntWildlifeSubsystem* WildlifeSub = World->GetSubsystem<UHuntWildlifeSubsystem>())
+			{
+				DebugManager.SetDrawColor(FColor(245, 215, 130));
+				DebugManager.DrawString(WildlifeSub->BuildDebugSummaryString(GetActorLocation()));
 			}
 		}
 	}

@@ -2,17 +2,25 @@
 
 #include "Wildlife/HuntAnimalCharacter.h"
 #include "Wildlife/HuntFoliageInteractionSubsystem.h"
+#include "Wildlife/HuntRoeDeerAIComponent.h"
+#include "Wildlife/HuntRoeDeerProfile.h"
+#include "Wildlife/HuntWildlifeSubsystem.h"
 #include "Water/HuntWaterSubsystem.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DisplayDebugHelpers.h"
+#include "Engine/Canvas.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 AHuntAnimalCharacter::AHuntAnimalCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	RoeDeerAI = CreateDefaultSubobject<UHuntRoeDeerAIComponent>(TEXT("RoeDeerAI"));
 
 	// Default roe deer sizing (tuned for SK_DeerDoe, which faces +Y in local mesh space).
 	if (UCapsuleComponent* CapsuleComp = GetCapsuleComponent())
@@ -82,6 +90,11 @@ void AHuntAnimalCharacter::BeginPlay()
 			const float MinSpeedNorm = (BehaviorMode == EHuntAnimalBehaviorMode::RunInPlace) ? 0.85f : 0.0f;
 			FoliageSub->RegisterBender(this, GrassBendWidthScale, GrassBendStrength, 10, MinSpeedNorm);
 		}
+
+		if (UHuntWildlifeSubsystem* WildlifeSub = World->GetSubsystem<UHuntWildlifeSubsystem>())
+		{
+			WildlifeSub->RegisterAnimal(this);
+		}
 	}
 }
 
@@ -93,9 +106,61 @@ void AHuntAnimalCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		{
 			FoliageSub->UnregisterBender(this);
 		}
+
+		if (UHuntWildlifeSubsystem* WildlifeSub = World->GetSubsystem<UHuntWildlifeSubsystem>())
+		{
+			WildlifeSub->UnregisterAnimal(this);
+		}
 	}
 
 	Super::EndPlay(EndPlayReason);
+}
+
+bool AHuntAnimalCharacter::IsUsingWildAI() const
+{
+	return BehaviorMode == EHuntAnimalBehaviorMode::WildAI
+		|| (BehaviorMode == EHuntAnimalBehaviorMode::PatrolWaypoints
+			&& bAutoEnableWildAIWhenNoWaypoints
+			&& PatrolWaypoints.Num() == 0);
+}
+
+EHuntAnimalAlertLevel AHuntAnimalCharacter::GetAlertLevel() const
+{
+	return RoeDeerAI ? RoeDeerAI->GetAlertLevel() : EHuntAnimalAlertLevel::Calm;
+}
+
+EHuntAnimalActivity AHuntAnimalCharacter::GetActivity() const
+{
+	return RoeDeerAI ? RoeDeerAI->GetActivity() : (bIsGrazing ? EHuntAnimalActivity::Foraging : EHuntAnimalActivity::Idle);
+}
+
+EHuntAnimalGait AHuntAnimalCharacter::GetDesiredGait() const
+{
+	return RoeDeerAI ? RoeDeerAI->GetDesiredGait() : EHuntAnimalGait::Walk;
+}
+
+void AHuntAnimalCharacter::NotifyProjectileHit(const FVector& InHitLocation, const FVector& InShotDirection, AActor* InInstigator)
+{
+	if (RoeDeerAI)
+	{
+		RoeDeerAI->NotifyProjectileHit(InHitLocation, InShotDirection, InInstigator);
+	}
+}
+
+void AHuntAnimalCharacter::DisplayDebug(UCanvas* InCanvas, const FDebugDisplayInfo& InDebugDisplay, float& InOutYL, float& InOutYPos)
+{
+	Super::DisplayDebug(InCanvas, InDebugDisplay, InOutYL, InOutYPos);
+
+#if HUNT_WITH_DEBUG
+	if (!InCanvas || !RoeDeerAI)
+	{
+		return;
+	}
+
+	FDisplayDebugManager& DebugManager = InCanvas->DisplayDebugManager;
+	DebugManager.SetDrawColor(FColor(180, 235, 140));
+	DebugManager.DrawString(FString::Printf(TEXT("[Hunt RoeDeer] %s"), *RoeDeerAI->BuildDebugSummaryString()));
+#endif
 }
 
 void AHuntAnimalCharacter::SetBehaviorMode(EHuntAnimalBehaviorMode NewMode)
@@ -137,6 +202,12 @@ void AHuntAnimalCharacter::UpdateBehavior(float DeltaSeconds)
 		// Keep animal anchored on its spot while running animation plays and grass/water react.
 		MoveComp->Velocity.X = 0.0;
 		MoveComp->Velocity.Y = 0.0;
+		return;
+	}
+
+	if (IsUsingWildAI())
+	{
+		UpdateWildAIBehavior(DeltaSeconds);
 		return;
 	}
 
@@ -195,62 +266,189 @@ void AHuntAnimalCharacter::UpdateBehavior(float DeltaSeconds)
 	{
 		MoveComp->MaxWalkSpeed = WalkSpeed;
 		const FVector DesiredDir = ToTarget / Dist2D;
-		const FVector SteeredDir = ComputeAvoidanceDirection(DesiredDir);
+		const FVector SteeredDir = ComputeAvoidanceDirection(DesiredDir, false);
 		AddMovementInput(SteeredDir, 1.0f, true);
 	}
 }
 
-FVector AHuntAnimalCharacter::ComputeAvoidanceDirection(const FVector& DesiredDir) const
+void AHuntAnimalCharacter::UpdateWildAIBehavior(float DeltaSeconds)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!RoeDeerAI || !MoveComp)
+	{
+		return;
+	}
+
+	RoeDeerAI->TickBrain(DeltaSeconds);
+
+	const EHuntAnimalActivity ActiveActivity = RoeDeerAI->GetActivity();
+	const EHuntAnimalGait TargetGait = RoeDeerAI->GetDesiredGait();
+	bIsGrazing = (ActiveActivity == EHuntAnimalActivity::Foraging || ActiveActivity == EHuntAnimalActivity::Drinking);
+
+	ApplyGaitMovementTuning(TargetGait);
+
+	if (RoeDeerAI->HasMoveTarget() && TargetGait != EHuntAnimalGait::Stopped)
+	{
+		FVector ToTarget = RoeDeerAI->GetMoveTarget() - GetActorLocation();
+		ToTarget.Z = 0.0;
+		const float Dist2D = static_cast<float>(ToTarget.Size());
+		if (Dist2D > 25.0f)
+		{
+			const bool bFleeing = (TargetGait == EHuntAnimalGait::BoundFlee);
+			const FVector DesiredDir = ToTarget / Dist2D;
+			const FVector SteeredDir = ComputeAvoidanceDirection(DesiredDir, bFleeing);
+			AddMovementInput(SteeredDir, 1.0f, true);
+		}
+	}
+	else if (RoeDeerAI->HasDesiredFacingDirection() && GetVelocity().Size2D() < 35.0)
+	{
+		const FVector FacingDir = RoeDeerAI->GetDesiredFacingDirection().GetSafeNormal2D();
+		if (!FacingDir.IsNearlyZero())
+		{
+			const UHuntRoeDeerProfile* Profile = RoeDeerAI->GetSpeciesProfile();
+			const float TurnRate = Profile ? Profile->Locomotion.StationaryTurnRateDegPerSec : 165.0f;
+			const FRotator CurrentRot = GetActorRotation();
+			const FRotator TargetRot(0.0, FacingDir.Rotation().Yaw, 0.0);
+			const FRotator NewRot = FMath::RInterpConstantTo(CurrentRot, TargetRot, DeltaSeconds, TurnRate);
+			SetActorRotation(NewRot);
+		}
+	}
+}
+
+void AHuntAnimalCharacter::ApplyGaitMovementTuning(EHuntAnimalGait InGait)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp)
+	{
+		return;
+	}
+
+	const UHuntRoeDeerProfile* Profile = RoeDeerAI ? RoeDeerAI->GetSpeciesProfile() : nullptr;
+	const float TargetSpeed = Profile
+		? Profile->GetSpeedForGait(InGait)
+		: ((InGait == EHuntAnimalGait::BoundFlee) ? RunSpeed : WalkSpeed);
+
+	switch (InGait)
+	{
+	case EHuntAnimalGait::Stopped:
+		MoveComp->BrakingDecelerationWalking = 520.0f;
+		break;
+	case EHuntAnimalGait::BrowseWalk:
+		MoveComp->MaxWalkSpeed = TargetSpeed;
+		MoveComp->MaxAcceleration = 320.0f;
+		MoveComp->BrakingDecelerationWalking = 380.0f;
+		MoveComp->RotationRate = FRotator(0.0f, Profile ? Profile->Locomotion.WalkTurnRateDegPerSec : 155.0f, 0.0f);
+		break;
+	case EHuntAnimalGait::Walk:
+		MoveComp->MaxWalkSpeed = TargetSpeed;
+		MoveComp->MaxAcceleration = 460.0f;
+		MoveComp->BrakingDecelerationWalking = 420.0f;
+		MoveComp->RotationRate = FRotator(0.0f, Profile ? Profile->Locomotion.WalkTurnRateDegPerSec : 155.0f, 0.0f);
+		break;
+	case EHuntAnimalGait::Trot:
+		MoveComp->MaxWalkSpeed = TargetSpeed;
+		MoveComp->MaxAcceleration = 760.0f;
+		MoveComp->BrakingDecelerationWalking = 560.0f;
+		MoveComp->RotationRate = FRotator(0.0f, Profile ? Profile->Locomotion.FleeTurnRateDegPerSec * 0.82f : 220.0f, 0.0f);
+		break;
+	case EHuntAnimalGait::BoundFlee:
+		MoveComp->MaxWalkSpeed = TargetSpeed;
+		MoveComp->MaxAcceleration = 1350.0f;
+		MoveComp->BrakingDecelerationWalking = 780.0f;
+		MoveComp->RotationRate = FRotator(0.0f, Profile ? Profile->Locomotion.FleeTurnRateDegPerSec : 275.0f, 0.0f);
+		break;
+	default:
+		break;
+	}
+}
+
+FVector AHuntAnimalCharacter::ComputeAvoidanceDirection(const FVector& DesiredDir, bool bInEmergencyFlee) const
 {
 	UWorld* World = GetWorld();
-	if (!World || ObstacleAvoidanceDistance <= 10.0f)
+	if (!World || !World->GetPhysicsScene() || ObstacleAvoidanceDistance <= 10.0f)
 	{
 		return DesiredDir;
 	}
 
-	const FVector TraceStart = GetActorLocation() + FVector(0.0f, 0.0f, 15.0f);
+	const float LookAheadDist = bInEmergencyFlee ? (ObstacleAvoidanceDistance * 1.45f) : ObstacleAvoidanceDistance;
+	const FVector ActorLoc = GetActorLocation();
+	const FVector TraceStart = ActorLoc + FVector(0.0f, 0.0f, 18.0f);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntAnimalAvoidance), false, this);
 
-	auto ProbeBlocked = [World, &TraceStart, &Params, this](const FVector& Dir) -> float
+	const UHuntWaterSubsystem* WaterSub = World->GetSubsystem<UHuntWaterSubsystem>();
+	const UHuntRoeDeerProfile* Profile = RoeDeerAI ? RoeDeerAI->GetSpeciesProfile() : nullptr;
+	const float AvoidDepthCm = Profile ? Profile->Locomotion.AvoidWaterDepthCm : 48.0f;
+	const float MaxSlopeCos = FMath::Cos(FMath::DegreesToRadians(
+		Profile ? (bInEmergencyFlee ? Profile->Locomotion.MaxFleeSlopeDeg : Profile->Locomotion.MaxCalmSlopeDeg) : 40.0f));
+
+	auto ScoreDirection = [World, WaterSub, &ActorLoc, &TraceStart, &Params, LookAheadDist, AvoidDepthCm, MaxSlopeCos, bInEmergencyFlee, &DesiredDir](const FVector& InDir) -> float
 	{
+		float Score = static_cast<float>(FVector::DotProduct(InDir, DesiredDir));
+
+		// 1. Horizontal obstacle clearance trace (trees, boulders, logs, cliffs).
 		FHitResult Hit;
-		const FVector TraceEnd = TraceStart + Dir * ObstacleAvoidanceDistance;
+		const FVector TraceEnd = TraceStart + InDir * LookAheadDist;
 		if (World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params))
 		{
-			// Ignore gentle walkable terrain hits; avoid vertical obstacles (trees, rocks, boulders, player).
 			if (Hit.ImpactNormal.Z < 0.7f)
 			{
-				return Hit.Distance;
+				const float ClearRatio = FMath::Clamp(Hit.Distance / LookAheadDist, 0.0f, 1.0f);
+				Score -= (1.0f - ClearRatio) * 2.2f;
 			}
 		}
-		return -1.0f;
+
+		// 2. Forward ground slope & cliff drop check.
+		const FVector AheadPt = ActorLoc + InDir * FMath::Min(LookAheadDist * 0.75f, 165.0f);
+		FHitResult GroundHit;
+		if (World->LineTraceSingleByChannel(GroundHit, AheadPt + FVector(0.0, 0.0, 140.0), AheadPt - FVector(0.0, 0.0, 260.0), ECC_WorldStatic, Params))
+		{
+			if (GroundHit.ImpactNormal.Z < MaxSlopeCos)
+			{
+				Score -= 1.4f;
+			}
+		}
+		else
+		{
+			Score -= 1.8f; // Avoid stepping off sheer ledges.
+		}
+
+		// 3. Deep water avoidance during calm/non-cornered travel.
+		if (WaterSub && !bInEmergencyFlee)
+		{
+			FHuntWaterQueryResult WaterQuery;
+			if (WaterSub->QueryFlowFieldAtLocation(AheadPt, WaterQuery)
+				&& WaterQuery.bInWater
+				&& WaterQuery.WaterColumnDepth > AvoidDepthCm)
+			{
+				Score -= 1.3f;
+			}
+		}
+
+		return Score;
 	};
 
-	const float CenterHitDist = ProbeBlocked(DesiredDir);
-	if (CenterHitDist < 0.0f)
+	const float CenterScore = ScoreDirection(DesiredDir);
+	if (CenterScore >= 0.92f)
 	{
 		return DesiredDir;
 	}
 
-	const FVector LeftDir = DesiredDir.RotateAngleAxis(-32.0f, FVector::UpVector);
-	const FVector RightDir = DesiredDir.RotateAngleAxis(32.0f, FVector::UpVector);
-	const float LeftHitDist = ProbeBlocked(LeftDir);
-	const float RightHitDist = ProbeBlocked(RightDir);
+	constexpr float FanAnglesDeg[] = { -24.0f, 24.0f, -48.0f, 48.0f, -76.0f, 76.0f };
+	FVector BestDir = DesiredDir;
+	float BestScore = CenterScore;
 
-	if (LeftHitDist < 0.0f && RightHitDist >= 0.0f)
+	for (float AngleDeg : FanAnglesDeg)
 	{
-		return LeftDir;
-	}
-	if (RightHitDist < 0.0f && LeftHitDist >= 0.0f)
-	{
-		return RightDir;
-	}
-	if (LeftHitDist < 0.0f && RightHitDist < 0.0f)
-	{
-		return LeftDir;
+		const FVector CandDir = DesiredDir.RotateAngleAxis(AngleDeg, FVector::UpVector);
+		const float CandScore = ScoreDirection(CandDir);
+		if (CandScore > BestScore)
+		{
+			BestScore = CandScore;
+			BestDir = CandDir;
+		}
 	}
 
-	return (LeftHitDist >= RightHitDist) ? LeftDir : RightDir;
+	return BestDir;
 }
 
 void AHuntAnimalCharacter::UpdateSlopeAlignment(float DeltaSeconds)

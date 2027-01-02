@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
+#include "Wildlife/HuntWildlifeTypes.h"
 #include "HuntAnimalAnimInstance.generated.h"
 
 class AHuntAnimalCharacter;
@@ -69,6 +70,78 @@ protected:
 	/** Play rate multiplier for run cycle. */
 	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|Animation")
 	float RunPlayRate = 1.0f;
+
+	/** Current wildlife threat alert tier for alert/tense posture blending. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	EHuntAnimalAlertLevel AlertLevel = EHuntAnimalAlertLevel::Calm;
+
+	/** Current fine-grained behavioral activity driving Idle/Graze/Scan/Rest/Flee state transitions. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	EHuntAnimalActivity ActivityState = EHuntAnimalActivity::Idle;
+
+	/** Active locomotion gait requested by wildlife AI. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	EHuntAnimalGait CurrentGait = EHuntAnimalGait::Stopped;
+
+	/** Unified threat awareness [0..1]. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	float Awareness = 0.0f;
+
+	/** Acute stress level [0..1]. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	float StressLevel = 0.0f;
+
+	/** True while frozen in Suspicious freeze-and-stare state. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsSuspicious = false;
+
+	/** True while in Alert / AlarmBarking state. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsAlert = false;
+
+	/** True while in Fleeing / Evading state. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsFleeing = false;
+
+	/** True while actively lifting head to scan surroundings (maps to IdleLookAround). */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsVigilantScanning = false;
+
+	/** True while chewing cud during scan or bedding (maps to IdleChew). */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsChewing = false;
+
+	/** True while lying down resting in cover (maps to GoToRest / IdleRest / RestToGoBackUp). */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsBedding = false;
+
+	/** True while deeply asleep during a long safe bedding bout (maps to IdleSleep). */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsSleeping = false;
+
+	/** True while drinking at shallow water edge. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsDrinking = false;
+
+	/** True during the pulse of an alarm bark vocalization. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsBarking = false;
+
+	/** True while moving slowly between bites (maps to WalkGraze). */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	bool bIsWalkGrazing = false;
+
+	/** Smoothed relative head/neck look yaw (degrees, [-75..75]) toward threat or vigilance scan point. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	float HeadLookYaw = 0.0f;
+
+	/** Smoothed relative head/neck look pitch (degrees, [-35..35]). */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	float HeadLookPitch = 0.0f;
+
+	/** Blend weight [0..1] for procedural neck/head look-at control in Animation Blueprints. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	float HeadLookAlpha = 0.0f;
 
 private:
 	TWeakObjectPtr<AHuntAnimalCharacter> CachedAnimalOwner;

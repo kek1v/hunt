@@ -23,6 +23,12 @@ namespace HuntDebugCVars
 		-1,
 		TEXT("Override weather ShowDebug telemetry (-1 = use HuntDebugSettings, 0 = off, 1 = on)."),
 		ECVF_Cheat);
+
+	static TAutoConsoleVariable<int32> CVarShowWildlifeAIDebug(
+		TEXT("hunt.Debug.AI"),
+		-1,
+		TEXT("Override wildlife AI debug verbosity (-1 = use HuntDebugSettings, 0 = off, 1 = ShowDebug text, 2 = 3D world cones & scent)."),
+		ECVF_Cheat);
 }
 #endif
 
@@ -77,5 +83,26 @@ bool UHuntDebugSettings::IsWeatherDebugEnabled()
 	return Settings && Settings->bShowWeatherDebug;
 #else
 	return false;
+#endif
+}
+
+bool UHuntDebugSettings::IsWildlifeAIDebugEnabled()
+{
+	return GetWildlifeAIDebugLevel() > 0;
+}
+
+int32 UHuntDebugSettings::GetWildlifeAIDebugLevel()
+{
+#if HUNT_WITH_DEBUG
+	const int32 CVarValue = HuntDebugCVars::CVarShowWildlifeAIDebug.GetValueOnGameThread();
+	if (CVarValue >= 0)
+	{
+		return CVarValue;
+	}
+
+	const UHuntDebugSettings* Settings = GetDefault<UHuntDebugSettings>();
+	return (Settings && Settings->bShowWildlifeAIDebug) ? 1 : 0;
+#else
+	return 0;
 #endif
 }
