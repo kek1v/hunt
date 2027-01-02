@@ -4,22 +4,28 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Wildlife/HuntWildlifeTypes.h"
 #include "HuntAnimalCharacter.generated.h"
 
+class FDebugDisplayInfo;
+class UCanvas;
+class UHuntRoeDeerAIComponent;
+
 /**
- * Simple behavior mode for wildlife actors during the vertical slice.
+ * Behavior mode for wildlife actors (legacy vertical-slice modes plus full WildAI).
  */
 UENUM(BlueprintType)
 enum class EHuntAnimalBehaviorMode : uint8
 {
 	Idle,
 	PatrolWaypoints,
-	RunInPlace
+	RunInPlace,
+	WildAI
 };
 
 /**
- * Base wildlife character with physical collisions, proactive obstacle avoidance,
- * terrain slope alignment, grass/foliage bending registration, and water ripple impulses.
+ * Base wildlife character with physical collisions, context-aware obstacle/slope/water avoidance,
+ * wild roe deer AI brain, terrain slope alignment, grass/foliage bending, and water ripple impulses.
  */
 UCLASS()
 class HUNT_API AHuntAnimalCharacter : public ACharacter
@@ -32,6 +38,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void DisplayDebug(UCanvas* InCanvas, const FDebugDisplayInfo& InDebugDisplay, float& InOutYL, float& InOutYPos) override;
 
 	UFUNCTION(BlueprintPure, Category = "Hunt|Wildlife")
 	EHuntAnimalBehaviorMode GetBehaviorMode() const { return BehaviorMode; }
@@ -39,16 +46,44 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hunt|Wildlife")
 	void SetBehaviorMode(EHuntAnimalBehaviorMode NewMode);
 
+	/** Returns true when autonomous wild wildlife AI controls this animal. */
+	UFUNCTION(BlueprintPure, Category = "Hunt|Wildlife|AI")
+	bool IsUsingWildAI() const;
+
 	UFUNCTION(BlueprintPure, Category = "Hunt|Wildlife")
 	bool IsForceRunInPlace() const { return BehaviorMode == EHuntAnimalBehaviorMode::RunInPlace; }
 
 	UFUNCTION(BlueprintPure, Category = "Hunt|Wildlife")
 	bool IsGrazing() const { return bIsGrazing; }
 
+	UFUNCTION(BlueprintPure, Category = "Hunt|Wildlife|AI")
+	UHuntRoeDeerAIComponent* GetRoeDeerAI() const { return RoeDeerAI; }
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Wildlife|AI")
+	EHuntAnimalAlertLevel GetAlertLevel() const;
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Wildlife|AI")
+	EHuntAnimalActivity GetActivity() const;
+
+	UFUNCTION(BlueprintPure, Category = "Hunt|Wildlife|AI")
+	EHuntAnimalGait GetDesiredGait() const;
+
+	/** Notifies this animal that a ballistic projectile impacted it (spook/reaction hook for future damage). */
+	UFUNCTION(BlueprintCallable, Category = "Hunt|Wildlife|AI")
+	void NotifyProjectileHit(const FVector& InHitLocation, const FVector& InShotDirection, AActor* InInstigator = nullptr);
+
 protected:
-	/** Active behavior mode (idle, patrolling world waypoints, or running in place). */
+	/** Autonomous wild roe deer sensory, circadian, and defensive ethology brain component. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunt|Wildlife|AI")
+	TObjectPtr<UHuntRoeDeerAIComponent> RoeDeerAI;
+
+	/** Active behavior mode (idle, patrolling world waypoints, running in place, or WildAI). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Wildlife")
 	EHuntAnimalBehaviorMode BehaviorMode = EHuntAnimalBehaviorMode::PatrolWaypoints;
+
+	/** When true, actors in PatrolWaypoints mode with no waypoints automatically activate WildAI. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Wildlife|AI")
+	bool bAutoEnableWildAIWhenNoWaypoints = true;
 
 	/** World-space patrol waypoints followed in sequence. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hunt|Wildlife")
@@ -104,7 +139,9 @@ protected:
 
 private:
 	void UpdateBehavior(float DeltaSeconds);
-	FVector ComputeAvoidanceDirection(const FVector& DesiredDir) const;
+	void UpdateWildAIBehavior(float DeltaSeconds);
+	void ApplyGaitMovementTuning(EHuntAnimalGait InGait);
+	FVector ComputeAvoidanceDirection(const FVector& DesiredDir, bool bInEmergencyFlee = false) const;
 	void UpdateSlopeAlignment(float DeltaSeconds);
 	void UpdateWaterInteraction(float DeltaSeconds);
 

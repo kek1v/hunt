@@ -12,6 +12,8 @@
 #include "Sound/SoundBase.h"
 #include "Weapons/HuntRangeTarget.h"
 #include "Weather/HuntWeatherSubsystem.h"
+#include "Wildlife/HuntAnimalCharacter.h"
+#include "Wildlife/HuntWildlifeSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -149,6 +151,18 @@ void UHuntWinchesterComponent::UpdatePose(const AHuntCharacter& Hunter, float De
 		if (!bUnavailable && PreviousTime < .18f && CycleTime >= .18f)
 		{
 			UGameplayStatics::PlaySound2D(this, BoltSound, .55f, 1.24f / CycleDuration);
+			if (UWorld* World = GetWorld())
+			{
+				if (UHuntWildlifeSubsystem* WildlifeSub = World->GetSubsystem<UHuntWildlifeSubsystem>())
+				{
+					WildlifeSub->EmitSimpleStimulus(
+						Hunter.GetActorLocation(),
+						EHuntStimulusKind::BoltAction,
+						0.58f,
+						4800.0f,
+						GetOwner());
+				}
+			}
 		}
 		if (CycleTime >= 1.f || bUnavailable)
 		{
@@ -413,6 +427,19 @@ void UHuntWinchesterComponent::Fire()
 	KickAge = 0.f;
 	RecentFireTimer = 0.75f;
 	UGameplayStatics::PlaySoundAtLocation(this, ShotSound, Muzzle, .86f, FMath::FRandRange(.97f, 1.03f));
+	if (UWorld* World = GetWorld())
+	{
+		if (UHuntWildlifeSubsystem* WildlifeSub = World->GetSubsystem<UHuntWildlifeSubsystem>())
+		{
+			WildlifeSub->EmitSimpleStimulus(
+				Muzzle,
+				EHuntStimulusKind::Gunshot,
+				1.0f,
+				80000.0f,
+				GetOwner(),
+				Flight.VelocityMps.GetSafeNormal());
+		}
+	}
 
 	// Prevent shooting through cover when the cosmetic barrel clips through it.
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(HuntBore), true, Hunter);
@@ -432,6 +459,7 @@ void UHuntWinchesterComponent::SimulateShots(float DeltaSeconds)
 	UWorld* World = GetWorld();
 	const double Gravity = World->GetGravityZ() * .01;
 	const UHuntWeatherSubsystem* WeatherSub = bApplyWeatherWind ? World->GetSubsystem<UHuntWeatherSubsystem>() : nullptr;
+	UHuntWildlifeSubsystem* WildlifeSub = World->GetSubsystem<UHuntWildlifeSubsystem>();
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(HuntBullet), true, GetOwner());
 	Query.bReturnPhysicalMaterial = true;
 	for (int32 I = Shots.Num() - 1; I >= 0; --I)
@@ -450,8 +478,16 @@ void UHuntWinchesterComponent::SimulateShots(float DeltaSeconds)
 				Flight = Previous;
 				Flight.Advance(Step * Hit.Time, Gravity, Cartridge.DragPerMetre, WindMps);
 				Flight.PositionCm = Hit.ImpactPoint;
+				if (WildlifeSub)
+				{
+					WildlifeSub->NotifyBulletTrajectorySegment(Previous.PositionCm, Flight.PositionCm, GetOwner());
+				}
 				if (Flight.Shot == ShotCount && bShowTrail) Trail.Add(Flight.PositionCm);
 				break;
+			}
+			if (WildlifeSub)
+			{
+				WildlifeSub->NotifyBulletTrajectorySegment(Previous.PositionCm, Flight.PositionCm, GetOwner());
 			}
 			// Keep only the most recent actual flight. Sample by distance, not frame rate.
 			if (Flight.Shot == ShotCount && !Trail.IsEmpty() &&
@@ -481,6 +517,26 @@ void UHuntWinchesterComponent::ResolveShot(const FHuntFlight& Flight, const FHit
 		Target->RegisterImpact(Result, GetOwner()->GetActorLocation());
 		++HitCount;
 		Score += Result.Score;
+	}
+	else if (AHuntAnimalCharacter* Animal = Cast<AHuntAnimalCharacter>(Hit.GetActor()))
+	{
+		Animal->NotifyProjectileHit(Hit.ImpactPoint, Flight.VelocityMps.GetSafeNormal(), GetOwner());
+	}
+	if (Hit.bBlockingHit)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UHuntWildlifeSubsystem* WildlifeSub = World->GetSubsystem<UHuntWildlifeSubsystem>())
+			{
+				WildlifeSub->EmitSimpleStimulus(
+					Hit.ImpactPoint,
+					EHuntStimulusKind::BulletImpact,
+					0.85f,
+					9500.0f,
+					GetOwner(),
+					Flight.VelocityMps.GetSafeNormal());
+			}
+		}
 	}
 	if (Flight.Shot > LastResult.Flight.Shot)
 	{
