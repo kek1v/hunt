@@ -1,0 +1,102 @@
+#include "/Engine/Private/DeferredShadingCommon.ush"
+#include "/Engine/Private/TextureSampling.ush"
+
+Texture2D CurrentColor;
+Texture2D PreviousColor;
+SamplerState HistorySampler;
+int2 InputMin;
+int2 OutputMin;
+int2 OutputSize;
+uint HasHistory;
+uint CameraMoving;
+
+void MainPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	in float4 Position : SV_POSITION,
+	out float4 Color : SV_Target0,
+	out float4 History : SV_Target1)
+{
+	int2 Pixel = int2(Position.xy) - OutputMin;
+	Color = CurrentColor.Load(int3(InputMin + Pixel, 0));
+
+	// The GBuffer is jittered and may be at a lower resolution than the upscaled image.
+	float2 ScreenUV = (Pixel + 0.5) / OutputSize;
+	float2 UV = ScreenUV + View.TemporalAAJitter.xy * float2(0.5, -0.5);
+	int2 SceneMin = int2(View.ViewRectMin.xy);
+	int2 SceneMax = SceneMin + int2(View.ViewSizeAndInvSize.xy) - 1;
+	float2 ScenePos = SceneMin + UV * View.ViewSizeAndInvSize.xy;
+	int2 Center = clamp(int2(ScenePos), SceneMin, SceneMax);
+	// Include the outermost upscaled pixels of a leaf against the sky.
+	bool Foliage = false;
+	UNROLL
+	for (int Y = -1; Y <= 1; ++Y)
+	{
+		UNROLL
+		for (int X = -1; X <= 1; ++X)
+		{
+			int2 P = clamp(Center + int2(X, Y), SceneMin, SceneMax);
+			Foliage |= GetGBufferDataUint(P).ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE;
+		}
+	}
+
+	History = float4(Color.rgb, Foliage ? 1.0 : 0.0);
+	if (!HasHistory || (CameraMoving && !Foliage))
+		return;
+
+	float4 Previous;
+	float2 CameraVelocity = 0;
+	float Weight;
+	if (CameraMoving)
+	{
+		// Match the unjittered output pixel to its previous position using the current depth.
+		float Depth = SceneTexturesStruct.SceneDepthTexture.Load(int3(Center, 0)).r;
+		float2 ScreenPos = ScreenUV * float2(2, -2) + float2(-1, 1);
+		float4 PrevClip = mul(float4(ScreenPos, Depth, 1), View.ClipToPrevClip);
+		if (PrevClip.w <= 0.0 || any(abs(PrevClip.xy) >= PrevClip.w))
+			return;
+		CameraVelocity = ScreenPos - PrevClip.xy / PrevClip.w;
+		float2 Offset = CameraVelocity * float2(0.5, -0.5) * OutputSize;
+		uint Width, Height;
+		PreviousColor.GetDimensions(Width, Height);
+		float2 PrevPixel = Position.xy - Offset;
+		if (any(PrevPixel < OutputMin + 1.5) || any(PrevPixel > OutputMin + OutputSize - 1.5))
+			return;
+		// Repeated bilinear resampling would soften fine needles during a slow pan.
+		float2 Size = float2(Width, Height);
+		Previous = Texture2DSampleBicubic(PreviousColor, HistorySampler, PrevPixel / Size, Size, rcp(Size));
+		Weight = 0.5 * saturate(Previous.a) * (1.0 - smoothstep(5.0, 16.0, length(Offset)));
+	}
+	else
+	{
+		// A needle may cover a sample on one frame and expose the sky on the next.
+		Previous = PreviousColor.Load(int3(Position.xy, 0));
+		History.a = max(History.a, Previous.a - 0.05);
+		Weight = exp2(-2.5 * clamp(View.DeltaTime, 0.008, 0.05));
+	}
+
+	if (History.a > 0.0 && Weight > 0.0)
+	{
+		// Reject motion independent of the camera, including animals crossing the foliage.
+		float4 Encoded = SceneTexturesStruct.GBufferVelocityTexture.Load(int3(Center, 0));
+		float2 Motion = Encoded.x > 0.0 ? (DecodeVelocityFromTexture(Encoded).xy - CameraVelocity) * OutputSize * 0.5 : 0;
+		float Stationary = 1.0 - smoothstep(0.08, 0.5, length(Motion));
+		History.a *= Stationary;
+
+		// Clamp the history to nearby colors for newly revealed surfaces and lighting changes.
+		float3 Lo = Color.rgb, Hi = Color.rgb;
+		const int2 Offsets[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+		UNROLL
+		for (int I = 0; I < 4; ++I)
+		{
+			int2 P = clamp(Pixel + Offsets[I], 0, OutputSize - 1);
+			float3 Neighbor = CurrentColor.Load(int3(InputMin + P, 0)).rgb;
+			Lo = min(Lo, Neighbor);
+			Hi = max(Hi, Neighbor);
+		}
+		float Margin = CameraMoving ? 0.0 : 0.07;
+		float3 Stable = clamp(Previous.rgb, Lo - Margin, Hi + Margin);
+		Color.rgb = lerp(Color.rgb, Stable, Weight * smoothstep(0.0, 0.5, History.a) * Stationary);
+		History.rgb = Color.rgb;
+	}
+}
